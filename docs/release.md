@@ -8,7 +8,7 @@ Release 正文由脚本生成，不手写。
 ```bash
 # 1. CHANGELOG.md：把「未发布」那一节改成 `## v1.5.0 — 2026-12-07`
 # 2. package.json 的 version 改成 1.5.0
-pnpm test && pnpm typecheck && pnpm i18n:check
+bun run test && bun run typecheck && bun run i18n:check
 
 git add CHANGELOG.md package.json <改动的文件>
 git commit -m "chore(release): v1.5.0"
@@ -85,11 +85,11 @@ git push origin main --tags
 
 ```bash
 # 打印某个 tag 的正文，不发任何请求
-pnpm release:notes --tag v1.4.0
+bun run release:notes --tag v1.4.0
 
 # 写到文件，再手动更新既有 Release
-pnpm release:notes --tag v1.4.0 --out /tmp/notes.md
-pnpm release:notes --tag v1.4.0 --check /tmp/notes.md
+bun run release:notes --tag v1.4.0 --out /tmp/notes.md
+bun run release:notes --tag v1.4.0 --check /tmp/notes.md
 gh release edit v1.4.0 --notes-file /tmp/notes.md
 ```
 

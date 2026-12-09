@@ -3,18 +3,18 @@ description: 安装依赖、类型检查、单测、前端构建（CI 与发布�
 runs:
   using: composite
   steps:
-    - uses: pnpm/action-setup@v4
+    # bun 负责装依赖；类型检查、单测、构建仍在 Node 上跑（后端依赖 node:sqlite）
+    - uses: oven-sh/setup-bun@v2
       with:
-        version: 10
+        bun-version: 1.3.13
 
     - uses: actions/setup-node@v4
       with:
         node-version: 22
-        cache: pnpm
 
     - name: Install
       shell: bash
-      run: pnpm install --frozen-lockfile
+      run: bun install --frozen-lockfile
 
     - name: Typecheck
       shell: bash

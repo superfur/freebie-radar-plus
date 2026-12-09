@@ -36,7 +36,7 @@ outline: deep
 
 硬性约束：
 - 不要 git commit / git push，不要把 .env 内容打进日志或提交记录
-- 不要改 pnpm-lock.yaml、不要升级依赖、不要改 compose 的端口以外的结构
+- 不要改 bun.lock、不要升级依赖、不要改 compose 的端口以外的结构
 - 没有设置 ADMIN_TOKEN 时，禁止把端口暴露到公网
 - 不要执行 git reset --hard / git clean -fd，不要删除 ./data（那是数据库目录）
 ```
@@ -69,7 +69,7 @@ Goal: the service listens on 127.0.0.1:8788 and `curl http://127.0.0.1:8788/heal
 
 Hard constraints:
 - No git commit / git push, and never let .env contents reach logs or commits
-- Do not touch pnpm-lock.yaml, do not upgrade dependencies, do not restructure the compose file beyond ports
+- Do not touch bun.lock, do not upgrade dependencies, do not restructure the compose file beyond ports
 - Never expose the port publicly while ADMIN_TOKEN is unset
 - No git reset --hard / git clean -fd, and never delete ./data (it holds the database)
 ```

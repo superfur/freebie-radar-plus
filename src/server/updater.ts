@@ -379,11 +379,11 @@ async function gitUpdate(job: UpdateJob): Promise<void> {
     pullStep.status = "done";
 
     const installStep = step(job, "安装依赖与构建");
-    append(job, "$ pnpm install --frozen-lockfile");
-    const inst = await exec("pnpm", ["install", "--frozen-lockfile"], { cwd: process.cwd(), timeout: 300_000, windowsHide: true });
+    append(job, "$ bun install --frozen-lockfile");
+    const inst = await exec("bun", ["install", "--frozen-lockfile"], { cwd: process.cwd(), timeout: 300_000, windowsHide: true });
     append(job, inst.stdout || inst.stderr);
-    append(job, "$ pnpm build");
-    const build = await exec("pnpm", ["build"], { cwd: process.cwd(), timeout: 300_000, windowsHide: true });
+    append(job, "$ bun run build");
+    const build = await exec("bun", ["run", "build"], { cwd: process.cwd(), timeout: 300_000, windowsHide: true });
     append(job, build.stdout || build.stderr);
     installStep.status = "done";
 

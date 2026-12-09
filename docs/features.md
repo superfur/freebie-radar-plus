@@ -37,7 +37,7 @@
 ## 5. 部署与运行时
 
 - **零外部数据库**：基于 `node:24-alpine` 原生运行 TypeScript，内置 `node:sqlite`（WAL 模式 + 内存上限调优，自动增量迁移），日常运行内存 < 100MB。
-- **中英双语界面**：界面文案全部走 `src/web/src/lib/i18n.ts`（零依赖，中文即词典 key），非中文浏览器首次访问自动切换英文；顶部/侧栏一键切换，也可用 `?lang=en` 直达，内置 `pnpm i18n:check` 扫描覆盖率。
+- **中英双语界面**：界面文案全部走 `src/web/src/lib/i18n.ts`（零依赖，中文即词典 key），非中文浏览器首次访问自动切换英文；顶部/侧栏一键切换，也可用 `?lang=en` 直达，内置 `bun run i18n:check` 扫描覆盖率。
 - **深色模式**：跟随系统 / 浅色 / 深色三态，只替换语义 token 而不复制组件；侧栏与移动端两个入口始终同步，`color-scheme`、表单控件与滚动条一起切换，同时保留对安卓自动深色反相的拒绝。
 - **116 个内置数据源（默认精选启用 67 个）**：覆盖 LINUX DO、NodeSeek（含福利/资讯/拼车交易板块）、V2EX、NGA（优惠/拼车/二手）、B站、微博、CCTV 新闻、OpenRouter `:free` 模型、GitHub、Epic、Steam、GamerPower、CheapShark、ITAD、SharewareOnSale、TickCoupon、Reddit、Bluesky、Telegram 频道与中文主机圈促销博客，并支持自定义 RSS 与本地回环/油猴脚本抓取知乎/小红书/小黑盒。详见 [数据源与可达性](/data-sources)。
 - **公开/管理隔离**：配置 `ADMIN_TOKEN` 后，资源流、热点与每日精选保持公开浏览，管理配置与写入接口全部自动鉴权保护（支持 `ADMIN_HOSTS` 绑定专用管理域名）。

@@ -71,7 +71,7 @@ Instead of forcing every feed into a single freebie-only filter or dumping raw R
 
 ### 5. Lightweight Stack, Bilingual UI & Optional Public Multi-User Mode
 - Runs native TypeScript on `node:24-alpine` with built-in `node:sqlite` (WAL mode, Schema v32 auto-migration, < 100MB typical memory).
-- **Bilingual UI (Chinese / English)**: every UI string goes through `src/web/src/lib/i18n.ts` (zero-dependency, the Chinese text *is* the dictionary key). Non-Chinese browsers default to English on first visit; toggle in the sidebar/topbar or via `?lang=en`, verified by `pnpm i18n:check`.
+- **Bilingual UI (Chinese / English)**: every UI string goes through `src/web/src/lib/i18n.ts` (zero-dependency, the Chinese text *is* the dictionary key). Non-Chinese browsers default to English on first visit; toggle in the sidebar/topbar or via `?lang=en`, verified by `bun run i18n:check`.
 - **Dark mode**: system / light / dark, three states. Dark mode only swaps semantic tokens — no duplicated components — and both entry points (side rail and mobile bar) stay in sync, including `color-scheme`, form controls and scrollbars.
 - **116 Built-in Sources (67 High-Signal Curated Enabled by Default)** covering LINUX DO, NodeSeek, V2EX, NGA (deals/carpools/secondhand), Bilibili, Weibo, CCTV News, OpenRouter `:free` models, GitHub, Epic, Steam, GamerPower, CheapShark, ITAD, SharewareOnSale, TickCoupon, Reddit, Bluesky, Telegram channels and Chinese VPS promo blogs, plus custom RSS and local browser/Tampermonkey ingestion for login-gated sites (Zhihu, Xiaohongshu, Xiaoheihe).
 - Set `ADMIN_TOKEN` (and optionally `ADMIN_HOSTS`) to keep browsing & daily digests public while protecting all configuration and mutation endpoints.
@@ -145,23 +145,23 @@ The image is a multi-stage `node:24-alpine` build that keeps only production dep
 
 Data persists in `./data/radar.db` (mounted at `/data/radar.db`). Upgrades: `docker compose pull && docker compose up -d` for the image, or `git pull && docker compose up -d --build` from source. Both run the SQLite migrations automatically.
 
-### From Source (Node.js ≥ 22.5 + pnpm 10)
+### From Source (Node.js ≥ 22.5 + Bun ≥ 1.3)
 
 ```bash
 git clone https://github.com/ZiChuanLan/freebie-radar.git
 cd freebie-radar
 
-pnpm install
+bun install
 cp .env.example .env
-pnpm build
-pnpm start
+bun run build
+bun run start
 ```
 
 Development mode:
 
 ```bash
-pnpm dev        # Backend API :8788
-pnpm dev:web    # Vite frontend :5173 (proxies /api to 8788)
+bun run dev        # Backend API :8788
+bun run dev:web    # Vite frontend :5173 (proxies /api to 8788)
 ```
 
 ### Deploy with AI (copy & paste)
@@ -188,7 +188,7 @@ Goal: the service listens on 127.0.0.1:8788 and curl http://127.0.0.1:8788/healt
    - docker compose logs --tail 100 radar shows no error loop (ECONNREFUSED/EACCES/ENOSPC/SQLITE_BUSY)
    - trigger one manual collection in Admin -> Data sources and confirm items were ingested
 6) Report: (1) URL (2) ADMIN_TOKEN (3) item count of the first collection (4) remaining warnings and why
-Hard constraints: no commit/push, never let .env reach logs, do not touch pnpm-lock.yaml, never expose the port
+Hard constraints: no commit/push, never let .env reach logs, do not touch bun.lock, never expose the port
 while ADMIN_TOKEN is unset, no git reset --hard / git clean -fd, never delete ./data.
 ```
 
@@ -240,18 +240,18 @@ So a self-hosted install needs zero changes as long as OAuth stays empty; a publ
 ## CLI Utilities
 
 ```bash
-pnpm tsx src/server/cli.ts sources              # List all 116 sources and run stats
-pnpm tsx src/server/cli.ts collect [sourceId]   # Run collection immediately
-pnpm tsx src/server/cli.ts enable <id...>       # Enable source(s)
-pnpm tsx src/server/cli.ts disable <id...>      # Disable source(s)
-pnpm tsx src/server/cli.ts config <id> <json>   # Update source config JSON
-pnpm tsx src/server/cli.ts reclassify           # Re-run rule classification, evidence guard & dedupe keys
-pnpm tsx src/server/cli.ts ai-review [limit]    # Backfill AI review on pending items
-pnpm tsx src/server/cli.ts daily [--dry-run]    # Run or preview daily digest
-pnpm tsx src/server/cli.ts digests              # List recent daily digest dates
-pnpm tsx src/server/cli.ts stats                # Show per-category statistics
-pnpm tsx src/server/cli.ts diagnose             # Diagnose push filter hits & drops
-pnpm tsx src/server/cli.ts obtain [--all]       # Recompute obtain modes with evidence checks
+bunx tsx src/server/cli.ts sources              # List all 116 sources and run stats
+bunx tsx src/server/cli.ts collect [sourceId]   # Run collection immediately
+bunx tsx src/server/cli.ts enable <id...>       # Enable source(s)
+bunx tsx src/server/cli.ts disable <id...>      # Disable source(s)
+bunx tsx src/server/cli.ts config <id> <json>   # Update source config JSON
+bunx tsx src/server/cli.ts reclassify           # Re-run rule classification, evidence guard & dedupe keys
+bunx tsx src/server/cli.ts ai-review [limit]    # Backfill AI review on pending items
+bunx tsx src/server/cli.ts daily [--dry-run]    # Run or preview daily digest
+bunx tsx src/server/cli.ts digests              # List recent daily digest dates
+bunx tsx src/server/cli.ts stats                # Show per-category statistics
+bunx tsx src/server/cli.ts diagnose             # Diagnose push filter hits & drops
+bunx tsx src/server/cli.ts obtain [--all]       # Recompute obtain modes with evidence checks
 ```
 ## Login-gated collection (Zhihu / Xiaohongshu / Xiaoheihe)
 

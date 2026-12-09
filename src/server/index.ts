@@ -114,7 +114,7 @@ if (existsSync(webDistAbs)) {
     }),
   );
 } else {
-  app.get("/", (c) => c.text("freebie-radar API 已启动。前端未构建，运行 pnpm build 或 pnpm dev:web。"));
+  app.get("/", (c) => c.text("freebie-radar API 已启动。前端未构建，运行 bun run build 或 bun run dev:web。"));
 }
 
 if (config.enableScheduler) {

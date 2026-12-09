@@ -75,7 +75,7 @@
 
 ### 5. ミニマルなデプロイと単一パスワード認証の領域分離
 - **外部データベース不要**：`node:24-alpine` 上で TypeScript をネイティブ実行し、`node:sqlite` を内蔵（WAL モード + メモリ上限のチューニング、Schema v32 まで自動インクリメンタル移行）。日常運用時のメモリは 100MB 未満です。
-- **中英 2 言語 UI**：UI 文言はすべて `src/web/src/lib/i18n.ts` を通します（依存ゼロ、中国語がそのまま辞書キー）。非中国語ブラウザの初回アクセス時は自動的に英語になり、トップバー / サイドバーのボタンや `?lang=en` で切り替え可能で、`pnpm i18n:check` によるカバレッジ検査も内蔵しています。
+- **中英 2 言語 UI**：UI 文言はすべて `src/web/src/lib/i18n.ts` を通します（依存ゼロ、中国語がそのまま辞書キー）。非中国語ブラウザの初回アクセス時は自動的に英語になり、トップバー / サイドバーのボタンや `?lang=en` で切り替え可能で、`bun run i18n:check` によるカバレッジ検査も内蔵しています。
 - **116 個の内蔵データソース（うち厳選された 67 個がデフォルトで有効）**：LINUX DO、NodeSeek（フリビー / 情報 / 相乗り売買板を含む）、V2EX、NGA（セール / 相乗り / 中古）、B站、微博、CCTV ニュース、OpenRouter の `:free` モデル、GitHub、Epic、Steam、GamerPower、CheapShark、ITAD、SharewareOnSale、TickCoupon、Reddit、Bluesky、Telegram チャンネル、中国の VPS 系プロモブログをカバーし、カスタム RSS とローカルループバック / ユーザースクリプトによる知乎 / 小红书 / 小黑盒 の収集にも対応します。
 - **公開 / 管理の分離**：`ADMIN_TOKEN` を設定すると、リソースフィード、今日のホットトピック、デイリーピックは公開閲覧のまま、管理設定と書き込み系 API はすべて自動的に認証で保護されます（`ADMIN_HOSTS` による専用管理ドメインの限定にも対応）。
 - **任意の公開マルチユーザーモード**：`SITE_MODE=public` + LINUX DO / GitHub OAuth を設定すると、公開コンテンツは引き続き読み取り専用で共有されますが、「見たくない / スター / 既読 / ブロックワード / 注目ワード」はログインユーザーごとに分離されます（招待コード登録や登録枠上限に対応）。未ログインの訪問者の嗜好はそのブラウザにのみ保存されます。ログインユーザーは自分の Telegram Bot や Webhook（QQ ブリッジ等）を紐付けて個人向けプッシュ通知を受け取ることも、公開 RSS や個人専用 RSS を購読することもでき、`?workspace=site` で個人設定とサイト全体管理を明示的に切り替えられます。詳細は [docs/accounts.md](docs/accounts.md) を参照してください。
@@ -169,23 +169,23 @@ docker compose logs -f --tail 50
 
 データベースは `./data/radar.db`（コンテナ内 `/data/radar.db`）に保存されます。アップグレードはイメージなら `docker compose pull && docker compose up -d`、ソースからなら `git pull && docker compose up -d --build` で、どちらもデータベース移行が自動で完了し、データは一切失われません。
 
-### 方法 2：ソースから実行（Node.js ≥ 22.5 + pnpm 10）
+### 方法 2：ソースから実行（Node.js ≥ 22.5 + Bun ≥ 1.3）
 
 ```bash
 git clone https://github.com/ZiChuanLan/freebie-radar.git
 cd freebie-radar
 
-pnpm install
+bun install
 cp .env.example .env      # 必要に応じて ADMIN_TOKEN / プロキシ / Telegram などを記入
-pnpm build                # フロントエンドの成果物を dist/web にビルド
-pnpm start                # 自動作成・移行 + 116 個のデータソース初期化 + :8788 で起動
+bun run build                # フロントエンドの成果物を dist/web にビルド
+bun run start                # 自動作成・移行 + 116 個のデータソース初期化 + :8788 で起動
 ```
 
 開発モード（フロントエンドとバックエンドのホットリロード）：
 
 ```bash
-pnpm dev        # バックエンド API :8788
-pnpm dev:web    # フロントエンド Vite :5173（/api を 8788 へ自動プロキシ）
+bun run dev        # バックエンド API :8788
+bun run dev:web    # フロントエンド Vite :5173（/api を 8788 へ自動プロキシ）
 ```
 
 ### 方法 3：AI にデプロイを任せる
@@ -212,7 +212,7 @@ pnpm dev:web    # フロントエンド Vite :5173（/api を 8788 へ自動プ�
    - docker compose logs --tail 100 radar に繰り返しエラーが出ていないこと（ECONNREFUSED/EACCES/ENOSPC/SQLITE_BUSY）
    - 管理画面の「データソース運用」で手動収集を 1 回実行し、項目が DB に入ることを確認する
 6) 報告：①アクセス先アドレス ②ADMIN_TOKEN ③初回収集の件数 ④未解消の警告とその原因
-制約：commit/push をしない、.env をログに出さない、pnpm-lock.yaml を変更しない、ADMIN_TOKEN 未設定のまま公衆に公開しない、
+制約：commit/push をしない、.env をログに出さない、bun.lock を変更しない、ADMIN_TOKEN 未設定のまま公衆に公開しない、
       git reset --hard / git clean -fd を実行しない、./data を削除しない。
 ```
 
@@ -280,18 +280,18 @@ pnpm dev:web    # フロントエンド Vite :5173（/api を 8788 へ自動プ�
 ## よく使う CLI ツール
 
 ```bash
-pnpm tsx src/server/cli.ts sources              # 116 個のデータソースと直近の実行状況を一覧表示
-pnpm tsx src/server/cli.ts collect [sourceId]   # 即時収集（指定なしなら有効な全ソースを実行）
-pnpm tsx src/server/cli.ts enable <id...>       # 指定したソースを有効化
-pnpm tsx src/server/cli.ts disable <id...>      # 指定したソースを無効化
-pnpm tsx src/server/cli.ts config <id> <json>   # 指定したソースの設定を更新
-pnpm tsx src/server/cli.ts reclassify           # ルール分類、スコア、証拠検証、二言語重複排除キーを再実行
-pnpm tsx src/server/cli.ts ai-review [limit]    # 未審査の項目をまとめて再審査
-pnpm tsx src/server/cli.ts daily [--dry-run]    # デイリーピックを生成またはプレビュー
-pnpm tsx src/server/cli.ts digests              # 過去のデイリーピックの日付を一覧表示
-pnpm tsx src/server/cli.ts stats                # カテゴリ別の統計を表示
-pnpm tsx src/server/cli.ts diagnose             # プッシュの絞り込みとヒットの診断
-pnpm tsx src/server/cli.ts obtain [--all]       # 入手方法と証拠ルール別に統計を再計算
+bunx tsx src/server/cli.ts sources              # 116 個のデータソースと直近の実行状況を一覧表示
+bunx tsx src/server/cli.ts collect [sourceId]   # 即時収集（指定なしなら有効な全ソースを実行）
+bunx tsx src/server/cli.ts enable <id...>       # 指定したソースを有効化
+bunx tsx src/server/cli.ts disable <id...>      # 指定したソースを無効化
+bunx tsx src/server/cli.ts config <id> <json>   # 指定したソースの設定を更新
+bunx tsx src/server/cli.ts reclassify           # ルール分類、スコア、証拠検証、二言語重複排除キーを再実行
+bunx tsx src/server/cli.ts ai-review [limit]    # 未審査の項目をまとめて再審査
+bunx tsx src/server/cli.ts daily [--dry-run]    # デイリーピックを生成またはプレビュー
+bunx tsx src/server/cli.ts digests              # 過去のデイリーピックの日付を一覧表示
+bunx tsx src/server/cli.ts stats                # カテゴリ別の統計を表示
+bunx tsx src/server/cli.ts diagnose             # プッシュの絞り込みとヒットの診断
+bunx tsx src/server/cli.ts obtain [--all]       # 入手方法と証拠ルール別に統計を再計算
 ```
 
 ---

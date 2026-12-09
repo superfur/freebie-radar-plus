@@ -63,10 +63,10 @@ location / {
 ## 本地验证
 
 ```bash
-pnpm typecheck
-pnpm test
-pnpm build
-pnpm benchmark
+bun run typecheck
+bun run test
+bun run build
+bun run benchmark
 ```
 
 基准仅使用 1 万条合成数据、内存数据库和进程内串行请求，不读取现有数据库、不调用 AI/推送，也不代表线上并发容量。

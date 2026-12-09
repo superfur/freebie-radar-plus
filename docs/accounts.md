@@ -174,7 +174,7 @@ SESSION_SECRET=
 
 | 环境 | 判定 | 能做什么 |
 | --- | --- | --- |
-| `git` | 仓库里有 `.git` 且 `git` 可用 | 真一键：脏工作区拒绝 → `VACUUM INTO` 备份 DB → `git pull --ff-only` → `pnpm install --frozen-lockfile` → `pnpm build` → 重启 |
+| `git` | 仓库里有 `.git` 且 `git` 可用 | 真一键：脏工作区拒绝 → `VACUUM INTO` 备份 DB → `git pull --ff-only` → `bun install --frozen-lockfile` → `bun run build` → 重启 |
 | `docker-webhook` | 容器内无 `.git`，但配了 `UPDATE_WEBHOOK_URL` | POST 到宿主机脚本触发重建 |
 | `docker-readonly` | 标准容器 | 只看变更 + 复制宿主机命令，**不会假装能自更新** |
 
