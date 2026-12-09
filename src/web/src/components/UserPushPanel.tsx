@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  AlertTriangle,
   Bot,
   Check,
   ChevronRight,
@@ -7,8 +8,8 @@ import {
   Eye,
   KeyRound,
   ListOrdered,
-  Loader2,
   Moon,
+  RefreshCw,
   Send,
   Sparkles,
   Wand2,
@@ -16,6 +17,18 @@ import {
 import { t } from "../lib/i18n.ts";
 import type { Bootstrap } from "../lib/session.ts";
 import { PageHeading } from "./PageHeading.tsx";
+import { toast } from "sonner";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Field, FieldDescription, FieldGroup, FieldLabel, FieldSeparator } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Spinner } from "@/components/ui/spinner";
+import { Switch } from "@/components/ui/switch";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 type MePushConfig = {
   enabled: boolean;
@@ -59,33 +72,22 @@ const REJECTION_LABEL: Record<string, string> = {
   lowScore: t("分数不足"), disabled: t("推送关闭"), other: t("其他条件"),
 };
 
-function Toast2({ msg }: { msg: string | null }) {
-  if (!msg) return null;
-  return (
-    <div role="status" aria-live="polite" className="toast-enter fixed bottom-6 left-1/2 z-[60] -translate-x-1/2 rounded-lg border border-ink-700 bg-solid px-3.5 py-2 text-[12px] font-medium text-on-solid">
-      {msg}
-    </div>
-  );
-}
-
 export function UserPushPanel({ boot }: { boot: Bootstrap }) {
   const [payload, setPayload] = useState<MePushPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
   const [tokenInput, setTokenInput] = useState("");
   const [chatInput, setChatInput] = useState("");
   const [webhookInput, setWebhookInput] = useState("");
   const [secretInput, setSecretInput] = useState("");
   const [loadError, setLoadError] = useState<string | null>(null);
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const alive = useRef(true);
   const [detected, setDetected] = useState<{ chatId: string; title: string; type: string }[]>([]);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [logsLoading, setLogsLoading] = useState(true);
   const [tested, setTested] = useState(false);
-  const credentialsRef = useRef<HTMLElement | null>(null);
+  const credentialsRef = useRef<HTMLDivElement | null>(null);
   const testButtonRef = useRef<HTMLButtonElement | null>(null);
   const enableRef = useRef<HTMLButtonElement | null>(null);
   const [logs, setLogs] = useState<
@@ -94,9 +96,7 @@ export function UserPushPanel({ boot }: { boot: Bootstrap }) {
 
   const notify = useCallback((m: string) => {
     if (!alive.current) return;
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-    setToast(m);
-    toastTimer.current = setTimeout(() => setToast(null), 3500);
+    toast(m);
   }, []);
   const loadLogs = useCallback(async () => {
     setLogsLoading(true);
@@ -132,7 +132,7 @@ export function UserPushPanel({ boot }: { boot: Bootstrap }) {
     alive.current = true;
     void load();
     void loadLogs();
-    return () => { alive.current = false; if (toastTimer.current) clearTimeout(toastTimer.current); };
+    return () => { alive.current = false; };
   }, [load, loadLogs]);
 
   const save = useCallback(
@@ -166,8 +166,8 @@ export function UserPushPanel({ boot }: { boot: Bootstrap }) {
   const cfg = payload?.config;
   useEffect(() => { setTested(false); }, [cfg?.botTokenMask, cfg?.chatId, cfg?.settings.webhookUrl, cfg?.settings.webhookSecret, cfg?.settings.deliverVia]);
 
-  if (loading) return <div className="panel p-6 text-[13px] text-ink-500">{t("加载个人推送配置中…")}</div>;
-  if (!payload || !cfg) return <div role="alert" className="panel p-6 text-[13px] text-alert">{loadError ?? t("无法读取个人推送配置")} <button type="button" onClick={() => void load()} className="ml-2 underline">{t("重试")}</button></div>;
+  if (loading) return <Card><CardContent className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner />{t("加载个人推送配置中…")}</CardContent></Card>;
+  if (!payload || !cfg) return <Alert variant="destructive"><AlertDescription className="flex flex-wrap items-center gap-2">{loadError ?? t("无法读取个人推送配置")} <Button type="button" variant="outline" size="sm" onClick={() => void load()}>{t("重试")}</Button></AlertDescription></Alert>;
   const viaWebhook = cfg.settings.deliverVia === "webhook";
   const ready = viaWebhook ? Boolean(cfg.settings.webhookUrl) : cfg.hasToken && Boolean(cfg.chatId);
   const credentialsDirty = viaWebhook
@@ -175,87 +175,101 @@ export function UserPushPanel({ boot }: { boot: Bootstrap }) {
     : Boolean(tokenInput.trim()) || chatInput.trim() !== cfg.chatId;
 
   return (
-    <fieldset disabled={busy !== null || saving} className="min-w-0 space-y-4">
-      <Toast2 msg={toast} />
+    <fieldset disabled={busy !== null || saving} className="flex min-w-0 flex-col gap-6">
       <PageHeading eyebrow={t("个人空间")} title={t("个人推送")} description={t("把感兴趣的资源送到自己的渠道。先完成接入，再调整频率；所有设置只影响你自己。")}
-        actions={!boot.isAdmin && <a href="#push" className="inline-flex min-h-9 items-center gap-1 rounded-md border border-ink-200 px-3 text-[12px] font-medium text-ink-700 hover:bg-surface-hover">{t("完整推送规则")} <ChevronRight size={13} /></a>} />
+        actions={!boot.isAdmin && <Button asChild variant="outline" size="sm"><a href="#push">{t("完整推送规则")} <ChevronRight /></a></Button>} />
 
-      <div className="panel overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ink-100 px-4 py-3">
-        <div>
-          <div className="flex items-center gap-2 text-[14px] font-semibold text-ink-950">
-            <Bot size={15} className="text-accent" /> {viaWebhook ? "Webhook" : "Telegram"} {t("渠道")}
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className={`text-[12px] font-medium ${cfg.enabled ? "text-deal" : "text-ink-500"}`}>
-            {cfg.enabled ? t("已开启") : t("未开启")}
-          </span>
-          <button
-            type="button"
-            ref={enableRef}
-            role="switch"
-            aria-checked={cfg.enabled}
-            aria-label={t("开启个人推送")}
-            disabled={!cfg.enabled && (!ready || credentialsDirty)}
-            onClick={async () => { if (await save({ enabled: !cfg.enabled })) notify(cfg.enabled ? t("个人推送已关闭") : t("个人推送已开启")); }}
-            className={
-              "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors " +
-              (cfg.enabled ? "bg-solid" : "bg-ink-300") + " disabled:opacity-40"
-            }
-            title={cfg.enabled ? t("点击关闭个人推送") : t("点击开启个人推送")}
-          >
-            <span
-              className={
-                "inline-block h-3.5 w-3.5 transform rounded-full bg-knob shadow-sm transition-transform " +
-                (cfg.enabled ? "translate-x-4.5" : "translate-x-0.5")
-              }
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Bot className="size-4 text-primary" /> {viaWebhook ? "Webhook" : "Telegram"} {t("渠道")}
+          </CardTitle>
+          <CardAction className="flex items-center gap-2">
+            <Badge variant={cfg.enabled ? "deal" : "secondary"}>
+              {cfg.enabled ? t("已开启") : t("未开启")}
+            </Badge>
+            <Switch
+              ref={enableRef}
+              checked={cfg.enabled}
+              aria-label={t("开启个人推送")}
+              disabled={!cfg.enabled && (!ready || credentialsDirty)}
+              onCheckedChange={async () => { if (await save({ enabled: !cfg.enabled })) notify(cfg.enabled ? t("个人推送已关闭") : t("个人推送已开启")); }}
+              title={cfg.enabled ? t("点击关闭个人推送") : t("点击开启个人推送")}
             />
-          </button>
-        </div>
-      </div>
-      <div className="grid grid-cols-3 gap-1 p-2">
-        {[
-          { title: t("配置渠道"), note: ready && !credentialsDirty ? t("凭据已保存") : t("填写并保存凭据"), done: ready && !credentialsDirty, current: !ready || credentialsDirty, run: () => { credentialsRef.current?.scrollIntoView({ block: "center", behavior: "smooth" }); credentialsRef.current?.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true }); } },
-          { title: t("测试投递"), note: tested ? t("本次测试成功") : t("推荐先发测试消息"), done: tested, current: ready && !credentialsDirty && !tested && !cfg.enabled, run: () => testButtonRef.current?.focus() },
-          { title: t("开启推送"), note: cfg.enabled ? t("自动推送已开启") : t("随时开启或暂停"), done: cfg.enabled, current: ready && !credentialsDirty && (tested || cfg.enabled), run: () => enableRef.current?.focus() },
-        ].map((step, index) => <button type="button" key={step.title} className="setup-step" data-current={step.current} data-done={step.done} onClick={step.run}>
-          <span className="setup-step-number">{step.done ? <Check size={13} /> : index + 1}</span>
-          <span><span className="block text-[12px] font-semibold">{step.title}</span><span className="step-note mt-0.5 block text-[11px] text-ink-500">{step.note}</span></span>
-        </button>)}
-      </div>
-      <div role="status" aria-live="polite" className="border-t border-ink-100 bg-surface-hover px-4 py-2.5 text-[12px] leading-relaxed text-ink-500">
-        {saving ? t("正在保存…") : credentialsDirty ? t("凭据有未保存更改，请先保存再测试或开启。") : !ready ? t("请先配置当前渠道；配置完成前不会发送消息。") : payload.quiet && cfg.enabled ? t("当前处于免打扰时段；手动发送仍会占用小时额度。") : t("配置已同步，试算不会真实发送。")}
-      </div>
-      </div>
-      <div className="grid grid-cols-3 gap-3 px-1 py-1">
-        {[{ label: t("近 24 小时已推"), value: payload.stats.sentLast24h }, { label: t("等待攒批"), value: payload.stats.queued }, { label: t("本小时剩余额度"), value: Math.max(0, num(s.maxPerHour, 24) - payload.stats.sentLastHour) }].map((metric) => <div key={metric.label} className="border-l-2 border-ink-200 pl-3">
-          <span className="block font-mono text-[18px] font-semibold tabular-nums text-ink-900">{metric.value}</span>
-          <span className="text-[12px] text-ink-500">{metric.label}</span>
-        </div>)}
+          </CardAction>
+        </CardHeader>
+        <CardContent>
+          <ol className="grid grid-cols-3 gap-2">
+            {[
+              { title: t("配置渠道"), note: ready && !credentialsDirty ? t("凭据已保存") : t("填写并保存凭据"), done: ready && !credentialsDirty, current: !ready || credentialsDirty, run: () => { credentialsRef.current?.scrollIntoView({ block: "center", behavior: "smooth" }); credentialsRef.current?.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true }); } },
+              { title: t("测试投递"), note: tested ? t("本次测试成功") : t("推荐先发测试消息"), done: tested, current: ready && !credentialsDirty && !tested && !cfg.enabled, run: () => testButtonRef.current?.focus() },
+              { title: t("开启推送"), note: cfg.enabled ? t("自动推送已开启") : t("随时开启或暂停"), done: cfg.enabled, current: ready && !credentialsDirty && (tested || cfg.enabled), run: () => enableRef.current?.focus() },
+            ].map((step, index) => <li key={step.title} className="min-w-0">
+              <button
+                type="button"
+                data-current={step.current}
+                data-done={step.done}
+                onClick={step.run}
+                className="group/step flex h-full w-full items-start gap-3 rounded-lg border p-3 text-left outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[current=true]:border-primary max-sm:flex-col max-sm:items-center max-sm:text-center"
+              >
+                <span className="flex size-6 shrink-0 items-center justify-center rounded-full border text-xs font-medium tabular-nums group-data-[current=true]/step:border-primary group-data-[current=true]/step:bg-primary group-data-[current=true]/step:text-primary-foreground group-data-[done=true]/step:border-transparent group-data-[done=true]/step:bg-deal-subtle group-data-[done=true]/step:text-deal">
+                  {step.done ? <Check className="size-3.5" /> : index + 1}
+                </span>
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span className="text-sm font-medium">{step.title}</span>
+                  <span className="text-xs text-muted-foreground max-sm:hidden">{step.note}</span>
+                </span>
+              </button>
+            </li>)}
+          </ol>
+        </CardContent>
+        <CardFooter className="border-t">
+          <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
+            {saving ? t("正在保存…") : credentialsDirty ? t("凭据有未保存更改，请先保存再测试或开启。") : !ready ? t("请先配置当前渠道；配置完成前不会发送消息。") : payload.quiet && cfg.enabled ? t("当前处于免打扰时段；手动发送仍会占用小时额度。") : t("配置已同步，试算不会真实发送。")}
+          </p>
+        </CardFooter>
+      </Card>
+
+      <div className="grid grid-cols-3 gap-4">
+        {[{ label: t("近 24 小时已推"), value: payload.stats.sentLast24h }, { label: t("等待攒批"), value: payload.stats.queued }, { label: t("本小时剩余额度"), value: Math.max(0, num(s.maxPerHour, 24) - payload.stats.sentLastHour) }].map((metric) => <Card key={metric.label} className="gap-2 py-4">
+          <CardHeader className="px-4">
+            <CardDescription>{metric.label}</CardDescription>
+            <CardTitle className="text-2xl tabular-nums">{metric.value}</CardTitle>
+          </CardHeader>
+        </Card>)}
       </div>
 
       {cfg.lastError && (
-        <div className="panel border-alert-border bg-alert-subtle p-3.5 text-[12px] text-alert">
-          {t("最近一次失败：")}{cfg.lastError}
-          {cfg.consecutiveFails > 0 ? t("（连续失败 {n} 次，达 3 次会自动停用）", { n: cfg.consecutiveFails }) : ""}
-        </div>
+        <Alert variant="destructive">
+          <AlertTriangle />
+          <AlertDescription>
+            {t("最近一次失败：")}{cfg.lastError}
+            {cfg.consecutiveFails > 0 ? t("（连续失败 {n} 次，达 3 次会自动停用）", { n: cfg.consecutiveFails }) : ""}
+          </AlertDescription>
+        </Alert>
       )}
 
-      <div className="settings-layout grid gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
-        <section ref={credentialsRef} className="panel space-y-4 p-5">
-          <div className="settings-section-title">
-            <KeyRound size={14} className="text-accent" /> {viaWebhook ? t("Webhook 凭据") : t("Bot 凭据")}
-            <span className="ml-auto rounded-full bg-canvas-subtle px-2 py-0.5 text-[11px] font-medium text-ink-600">
-              {cfg.settings.deliverVia === "webhook" ? "Webhook" : "Telegram"}
-            </span>
-          </div>
-          <div className="flex gap-1.5">
-            {(["telegram", "webhook"] as const).map((v) => (
-              <button
-                key={v}
-                type="button"
-                onClick={async () => {
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        <Card ref={credentialsRef}>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <KeyRound className="size-4 text-primary" /> {viaWebhook ? t("Webhook 凭据") : t("Bot 凭据")}
+            </CardTitle>
+            <CardAction>
+              <Badge variant="secondary">
+                {cfg.settings.deliverVia === "webhook" ? "Webhook" : "Telegram"}
+              </Badge>
+            </CardAction>
+          </CardHeader>
+          <CardContent>
+            <FieldGroup className="gap-5">
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                value={typeof cfg.settings.deliverVia === "string" ? cfg.settings.deliverVia : ""}
+                onValueChange={async (picked) => {
+                  const v = (["telegram", "webhook"] as const).find((option) => option === picked);
+                  if (!v) return;
                   if (credentialsDirty && !window.confirm(t("切换渠道会放弃当前未保存的凭据更改，继续吗？"))) return;
                   if (await save({ deliverVia: v, enabled: false })) {
                     setTokenInput(""); setChatInput(cfg.chatId);
@@ -264,172 +278,181 @@ export function UserPushPanel({ boot }: { boot: Bootstrap }) {
                     notify(t("渠道已切换，推送保持关闭；保存凭据并测试后再开启"));
                   }
                 }}
-                className={
-                  "flex-1 rounded-lg border px-3 py-1.5 text-[12px] font-medium transition-colors " +
-                  (cfg.settings.deliverVia === v
-                    ? "border-brand-border bg-brand-subtle text-accent"
-                    : "border-ink-200 bg-surface text-ink-700 hover:bg-ink-100")
-                }
+                className="w-full"
               >
-                {v === "telegram" ? "Telegram Bot" : "Webhook"}
-              </button>
-            ))}
-          </div>
-          {cfg.settings.deliverVia === "webhook" ? (
-            <>
-              <label className="block">
-                <span className="text-[12px] font-medium text-ink-700">{t("Webhook 地址")}</span>
-                <input
-                  value={webhookInput}
-                  onChange={(e) => setWebhookInput(e.target.value)}
-                  placeholder={t("https://你的公开推送服务/webhook")}
-                  className="mt-1 w-full rounded-lg border border-ink-200 bg-surface px-2.5 py-1.5 font-mono text-[12px] text-ink-950 outline-none focus:border-accent"
-                />
-                <span className="mt-1 block text-[11px] text-ink-500">
-                  {t("接收 POST JSON：source / text / sentAt。公开站不允许本机、内网地址或重定向，请填最终地址。")}
-                </span>
-              </label>
-              <label className="block">
-                <span className="text-[12px] font-medium text-ink-700">{t("校验密钥（可选）")}</span>
-                <input
-                  type="password"
-                  autoComplete="new-password"
-                  value={secretInput}
-                  onChange={(e) => setSecretInput(e.target.value)}
-                  placeholder={t("会以 X-Radar-Secret 头发送")}
-                  className="mt-1 w-full rounded-lg border border-ink-200 bg-surface px-2.5 py-1.5 font-mono text-[12px] text-ink-950 outline-none focus:border-accent"
-                />
-              </label>
-              <button type="button" onClick={async () => {
-                if (await save({ webhookUrl: webhookInput.trim(), webhookSecret: secretInput.trim() })) {
-                  setWebhookInput(webhookInput.trim()); setSecretInput(secretInput.trim()); notify(t("Webhook 凭据已保存"));
-                }
-              }} className="rounded-lg bg-solid px-3 py-1.5 text-[12px] font-medium text-on-solid">{t("保存 Webhook")}</button>
-            </>
-          ) : null}
-          {!viaWebhook && <>
-          <label className="block">
-            <span className="text-[12px] font-medium text-ink-700">Bot Token</span>
-            <input
-              value={tokenInput}
-              type="password"
-              autoComplete="new-password"
-              onChange={(e) => setTokenInput(e.target.value)}
-              placeholder={cfg.hasToken ? t("已保存：{mask}", { mask: cfg.botTokenMask }) : "123456789:AA..."}
-              className="mt-1 w-full rounded-lg border border-ink-200 bg-surface px-2.5 py-1.5 font-mono text-[12px] text-ink-950 outline-none focus:border-accent"
-            />
-            <span className="mt-1 block text-[11px] text-ink-500">
-              {t("在 @BotFather 建 Bot 拿 Token；服务端加密存储，接口只回显打码值。")}
-            </span>
-          </label>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={async () => {
-                if (!tokenInput.trim()) return notify(t("先粘贴 Bot Token"));
-                setBusy("token");
-                try {
-                  const ok = await save({ botToken: tokenInput.trim() });
-                  if (ok) {
-                    setTokenInput("");
-                    notify(t("Token 已保存"));
-                  }
-                } finally {
-                  setBusy(null);
-                }
-              }}
-              disabled={busy !== null}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-solid px-3 py-1.5 text-[12px] font-medium text-on-solid hover:bg-solid-hover disabled:opacity-60"
-            >
-              {busy === "token" ? <Loader2 size={12} className="animate-spin" /> : null}
-              {t("保存 Token")}
-            </button>
-            <button
-              type="button"
-              onClick={async () => {
-                setBusy("detect");
-                try {
-                  const res = await fetch("/api/me/push/detect-chat", {
-                    method: "POST",
-                    headers: { "content-type": "application/json" },
-                    body: JSON.stringify({ botToken: tokenInput.trim() || undefined }),
-                  });
-                  const data = (await res.json().catch(() => ({}))) as { error?: string; chats?: typeof detected };
-                  if (!res.ok) notify(data.error ?? t("探测失败"));
-                  else {
-                    setDetected(data.chats ?? []);
-                    notify((data.chats?.length ?? 0) ? t("探测到 {n} 个会话", { n: data.chats!.length }) : t("没探测到会话，先给 Bot 发一句 /start"));
-                  }
-                } catch {
-                  notify(t("网络异常，探测失败，请重试"));
-                } finally {
-                  setBusy(null);
-                }
-              }}
-              disabled={busy !== null}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-ink-200 bg-surface px-3 py-1.5 text-[12px] font-medium text-ink-700 hover:bg-ink-100 disabled:opacity-60"
-            >
-              {busy === "detect" ? <Loader2 size={12} className="animate-spin" /> : <Wand2 size={12} />}
-              {t("探测 Chat ID")}
-            </button>
-            {cfg.hasToken && (
-              <button
-                type="button"
-                onClick={async () => {
-                  if (!window.confirm(t("清除 Token 会关闭 Telegram 推送，继续吗？"))) return;
-                  if (await save({ clearToken: true, enabled: false })) notify(t("Token 已清除，推送已关闭"));
-                }}
-                className="rounded-lg border border-ink-200 px-3 py-1.5 text-[12px] font-medium text-alert hover:bg-ink-100"
-              >
-                {t("清除 Token")}
-              </button>
-            )}
-          </div>
-
-          {detected.length > 0 && (
-            <div className="rounded-lg border border-ink-200 bg-surface-hover p-2.5">
-              <div className="mb-1.5 text-[12px] font-medium text-ink-700">{t("点击填入 Chat ID")}</div>
-              <div className="flex flex-wrap gap-1.5">
-                {detected.map((c) => (
-                  <button
-                    key={c.chatId}
-                    type="button"
-                    onClick={() => setChatInput(c.chatId)}
-                    className="rounded-md border border-ink-200 bg-surface px-2 py-1 text-[12px] text-ink-700 hover:bg-ink-100"
-                  >
-                    {c.title} · {c.chatId}
-                  </button>
+                {(["telegram", "webhook"] as const).map((v) => (
+                  <ToggleGroupItem key={v} value={v} className="flex-1">
+                    {v === "telegram" ? "Telegram Bot" : "Webhook"}
+                  </ToggleGroupItem>
                 ))}
-              </div>
-            </div>
-          )}
+              </ToggleGroup>
+              {cfg.settings.deliverVia === "webhook" ? (
+                <>
+                  <Field>
+                    <FieldLabel htmlFor="me-push-webhook">{t("Webhook 地址")}</FieldLabel>
+                    <Input
+                      id="me-push-webhook"
+                      value={webhookInput}
+                      onChange={(e) => setWebhookInput(e.target.value)}
+                      placeholder={t("https://你的公开推送服务/webhook")}
+                      className="font-mono"
+                    />
+                    <FieldDescription>
+                      {t("接收 POST JSON：source / text / sentAt。公开站不允许本机、内网地址或重定向，请填最终地址。")}
+                    </FieldDescription>
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="me-push-secret">{t("校验密钥（可选）")}</FieldLabel>
+                    <Input
+                      id="me-push-secret"
+                      type="password"
+                      autoComplete="new-password"
+                      value={secretInput}
+                      onChange={(e) => setSecretInput(e.target.value)}
+                      placeholder={t("会以 X-Radar-Secret 头发送")}
+                      className="font-mono"
+                    />
+                  </Field>
+                  <Button type="button" onClick={async () => {
+                    if (await save({ webhookUrl: webhookInput.trim(), webhookSecret: secretInput.trim() })) {
+                      setWebhookInput(webhookInput.trim()); setSecretInput(secretInput.trim()); notify(t("Webhook 凭据已保存"));
+                    }
+                  }} className="self-start">{t("保存 Webhook")}</Button>
+                </>
+              ) : null}
+              {!viaWebhook && <>
+                <Field>
+                  <FieldLabel htmlFor="me-push-token">Bot Token</FieldLabel>
+                  <Input
+                    id="me-push-token"
+                    value={tokenInput}
+                    type="password"
+                    autoComplete="new-password"
+                    onChange={(e) => setTokenInput(e.target.value)}
+                    placeholder={cfg.hasToken ? t("已保存：{mask}", { mask: cfg.botTokenMask }) : "123456789:AA..."}
+                    className="font-mono"
+                  />
+                  <FieldDescription>
+                    {t("在 @BotFather 建 Bot 拿 Token；服务端加密存储，接口只回显打码值。")}
+                  </FieldDescription>
+                </Field>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={async () => {
+                      if (!tokenInput.trim()) return notify(t("先粘贴 Bot Token"));
+                      setBusy("token");
+                      try {
+                        const ok = await save({ botToken: tokenInput.trim() });
+                        if (ok) {
+                          setTokenInput("");
+                          notify(t("Token 已保存"));
+                        }
+                      } finally {
+                        setBusy(null);
+                      }
+                    }}
+                    disabled={busy !== null}
+                  >
+                    {busy === "token" ? <Spinner /> : null}
+                    {t("保存 Token")}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={async () => {
+                      setBusy("detect");
+                      try {
+                        const res = await fetch("/api/me/push/detect-chat", {
+                          method: "POST",
+                          headers: { "content-type": "application/json" },
+                          body: JSON.stringify({ botToken: tokenInput.trim() || undefined }),
+                        });
+                        const data = (await res.json().catch(() => ({}))) as { error?: string; chats?: typeof detected };
+                        if (!res.ok) notify(data.error ?? t("探测失败"));
+                        else {
+                          setDetected(data.chats ?? []);
+                          notify((data.chats?.length ?? 0) ? t("探测到 {n} 个会话", { n: data.chats!.length }) : t("没探测到会话，先给 Bot 发一句 /start"));
+                        }
+                      } catch {
+                        notify(t("网络异常，探测失败，请重试"));
+                      } finally {
+                        setBusy(null);
+                      }
+                    }}
+                    disabled={busy !== null}
+                  >
+                    {busy === "detect" ? <Spinner /> : <Wand2 />}
+                    {t("探测 Chat ID")}
+                  </Button>
+                  {cfg.hasToken && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={async () => {
+                        if (!window.confirm(t("清除 Token 会关闭 Telegram 推送，继续吗？"))) return;
+                        if (await save({ clearToken: true, enabled: false })) notify(t("Token 已清除，推送已关闭"));
+                      }}
+                      className="text-destructive hover:text-destructive"
+                    >
+                      {t("清除 Token")}
+                    </Button>
+                  )}
+                </div>
 
-          <label className="block">
-            <span className="text-[12px] font-medium text-ink-700">Chat ID</span>
-            <div className="mt-1 flex gap-2">
-              <input
-                value={chatInput}
-                onChange={(e) => setChatInput(e.target.value)}
-                placeholder={t("你的私聊或频道 ID")}
-                className="w-full rounded-lg border border-ink-200 bg-surface px-2.5 py-1.5 font-mono text-[12px] text-ink-950 outline-none focus:border-accent"
-              />
-              <button
-                type="button"
-                onClick={async () => {
-                  const ok = await save({ chatId: chatInput.trim() });
-                  if (ok) notify(t("Chat ID 已保存"));
-                }}
-                className="shrink-0 rounded-lg border border-ink-200 bg-surface px-3 py-1.5 text-[12px] font-medium text-ink-700 hover:bg-ink-100"
-              >
-                {t("保存")}
-              </button>
-            </div>
-          </label>
+                {detected.length > 0 && (
+                  <div className="flex flex-col gap-2 rounded-lg border bg-muted/50 p-3">
+                    <div className="text-sm font-medium">{t("点击填入 Chat ID")}</div>
+                    <div className="flex flex-wrap gap-2">
+                      {detected.map((c) => (
+                        <Button
+                          key={c.chatId}
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setChatInput(c.chatId)}
+                        >
+                          {c.title} · {c.chatId}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
-          </>}
-          <div className="flex flex-wrap gap-2 pt-1">
-            <button
+                <Field>
+                  <FieldLabel htmlFor="me-push-chat">Chat ID</FieldLabel>
+                  <div className="flex gap-2">
+                    <Input
+                      id="me-push-chat"
+                      value={chatInput}
+                      onChange={(e) => setChatInput(e.target.value)}
+                      placeholder={t("你的私聊或频道 ID")}
+                      className="font-mono"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={async () => {
+                        const ok = await save({ chatId: chatInput.trim() });
+                        if (ok) notify(t("Chat ID 已保存"));
+                      }}
+                      className="shrink-0"
+                    >
+                      {t("保存")}
+                    </Button>
+                  </div>
+                </Field>
+              </>}
+            </FieldGroup>
+          </CardContent>
+          <CardFooter className="flex-wrap gap-2 border-t">
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               ref={testButtonRef}
               onClick={async () => {
                 setBusy("test");
@@ -446,12 +469,13 @@ export function UserPushPanel({ boot }: { boot: Bootstrap }) {
                 }
               }}
               disabled={busy !== null || !ready || credentialsDirty}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-ink-200 bg-surface px-3 py-1.5 text-[12px] font-medium text-ink-700 hover:bg-ink-100 disabled:opacity-50"
             >
-              {busy === "test" ? <Loader2 size={12} className="animate-spin" /> : <Send size={12} />} {t("发测试消息")}
-            </button>
-            <button
+              {busy === "test" ? <Spinner /> : <Send />} {t("发测试消息")}
+            </Button>
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               onClick={async () => {
                 setBusy("flush");
                 try {
@@ -468,238 +492,257 @@ export function UserPushPanel({ boot }: { boot: Bootstrap }) {
                 }
               }}
               disabled={busy !== null || !cfg.enabled || credentialsDirty || !payload.stats.queued}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-ink-200 bg-surface px-3 py-1.5 text-[12px] font-medium text-ink-700 hover:bg-ink-100 disabled:opacity-50"
             >
-              {busy === "flush" ? <Loader2 size={12} className="animate-spin" /> : <ListOrdered size={12} />} {t("立即发攒批")}
-            </button>
-          </div>
-        </section>
+              {busy === "flush" ? <Spinner /> : <ListOrdered />} {t("立即发攒批")}
+            </Button>
+          </CardFooter>
+        </Card>
 
-        <section className="panel space-y-4 p-5">
-          <div className="settings-section-title">
-            <Clock size={14} className="text-accent" /> {t("推送节奏")}
-          </div>
-          <p className="text-[12px] leading-relaxed text-ink-500">{t("达到单发分数立即发送，其余符合攒批分数的内容定时汇总。分数越高，推送越少。")}</p>
-          <div className="grid grid-cols-2 gap-2">
-            <label className="block">
-              <span className="text-[12px] text-ink-700">{t("立即单发阈值")}</span>
-              <input
-                type="number"
-                min={0}
-                max={100}
-                defaultValue={num(s.instantScore, 70)}
-                key={`instant-${num(s.instantScore, 70)}`}
-                onBlur={(e) => void save({ instantScore: Number(e.target.value) })}
-                className="mt-1 w-full rounded-lg border border-ink-200 bg-surface px-2.5 py-1.5 text-[12px] text-ink-950 outline-none focus:border-accent"
-              />
-            </label>
-            <label className="block">
-              <span className="text-[12px] text-ink-700">{t("攒批阈值")}</span>
-              <input
-                type="number"
-                min={0}
-                max={100}
-                defaultValue={num(s.batchScore, 60)}
-                key={`batch-${num(s.batchScore, 60)}`}
-                onBlur={(e) => void save({ batchScore: Number(e.target.value) })}
-                className="mt-1 w-full rounded-lg border border-ink-200 bg-surface px-2.5 py-1.5 text-[12px] text-ink-950 outline-none focus:border-accent"
-              />
-            </label>
-          </div>
-          <div className="grid grid-cols-2 overflow-hidden rounded-md border border-ink-200 text-[12px]">
-            <div className="bg-brand-subtle px-3 py-2 text-accent">{t("≥ {n} 分 · 立即单发", { n: num(s.instantScore, 70) })}</div>
-            <div className="bg-surface-hover px-3 py-2 text-ink-600">{num(s.batchScore, 60) < num(s.instantScore, 70) ? t("{a}–{b} 分 · 攒批", { a: num(s.batchScore, 60), b: num(s.instantScore, 70) - 1 }) : t("同分阈值 · 超额转攒批")}</div>
-          </div>
-          <label className="block">
-            <span className="text-[12px] text-ink-700">{t("每小时推送上限")}</span>
-            <input
-              type="number"
-              min={1}
-              max={payload.caps.maxPerHour}
-              defaultValue={num(s.maxPerHour, 24)}
-              key={`hourly-${num(s.maxPerHour, 24)}`}
-              onBlur={(e) => void save({ maxPerHour: Number(e.target.value) })}
-              className="mt-1 w-full rounded-lg border border-ink-200 bg-surface px-2.5 py-1.5 text-[12px] text-ink-950 outline-none focus:border-accent"
-            />
-            <span className="mt-1 block text-[11px] text-ink-500">{t("站点上限 {n} 条/小时", { n: payload.caps.maxPerHour })}</span>
-          </label>
-          <label className="block">
-            <span className="text-[12px] text-ink-700">{t("攒批周期")}</span>
-            <select
-              value={num(s.batchIntervalMin, 30)}
-              onChange={(e) => void save({ batchIntervalMin: Number(e.target.value) })}
-              className="mt-1 w-full rounded-lg border border-ink-200 bg-surface px-2.5 py-1.5 text-[12px] text-ink-950 outline-none focus:border-accent"
-            >
-              <option value={0}>{t("关闭攒批")}</option>
-              <option value={5}>{t("每 5 分钟")}</option>
-              <option value={10}>{t("每 10 分钟")}</option>
-              <option value={30}>{t("每 30 分钟")}</option>
-              <option value={60}>{t("每 1 小时")}</option>
-              <option value={120}>{t("每 2 小时")}</option>
-            </select>
-          </label>
-          <details className="border-t border-ink-100 pt-3">
-          <summary className="cursor-pointer text-[12px] font-medium text-ink-700">{t("免打扰与其他偏好")} <span className="ml-1 text-[11px] font-normal text-ink-500">{bool(s.quietEnabled, true) ? str(s.quietHours, "23:30-08:00") : t("未开启免打扰")}</span></summary>
-          <div className="mt-3 space-y-1.5 rounded-lg border border-ink-200 bg-surface-hover p-3">
-            <label className="flex items-center justify-between gap-2 text-[12px] text-ink-700">
-              <span className="inline-flex items-center gap-1.5">
-                <Moon size={12} className="text-ink-500" /> {t("夜间免打扰")}
-              </span>
-              <input
-                type="checkbox"
-                checked={bool(s.quietEnabled, true)}
-                onChange={(e) => void save({ quietEnabled: e.target.checked })}
-                className="h-3.5 w-3.5 accent-[var(--color-accent)]"
-              />
-            </label>
-            <label className="flex items-center justify-between gap-2 text-[12px] text-ink-700">
-              <span>{t("时段")}</span>
-              <input
-                defaultValue={str(s.quietHours, "23:30-08:00")}
-                onBlur={(e) => void save({ quietHours: e.target.value })}
-                className="w-[130px] rounded border border-ink-200 bg-surface px-2 py-1 font-mono text-[12px] text-ink-900 outline-none focus:border-accent"
-              />
-            </label>
-            <label className="flex items-center justify-between gap-2 text-[12px] text-ink-700">
-              <span>{t("时区")}</span>
-              <select
-                value={str(s.timezone, "Asia/Shanghai")}
-                onChange={(e) => void save({ timezone: e.target.value })}
-                className="rounded border border-ink-200 bg-surface px-2 py-1 text-[12px] text-ink-900 outline-none focus:border-accent"
-              >
-                <option value="Asia/Shanghai">{t("北京时间")}</option>
-                <option value="Asia/Tokyo">{t("东京时间")}</option>
-                <option value="UTC">UTC</option>
-                <option value="America/New_York">{t("美东时间")}</option>
-                <option value="Europe/London">{t("伦敦时间")}</option>
-              </select>
-            </label>
-          </div>
-          <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 pt-1 text-[12px] text-ink-700">
-            <label className="inline-flex items-center gap-1.5">
-              <input
-                type="checkbox"
-                checked={cfg.useGlobalBlocks}
-                onChange={(e) => void save({ useGlobalBlocks: e.target.checked })}
-                className="h-3.5 w-3.5 accent-[var(--color-accent)]"
-              />
-              {t("继承全站噪音屏蔽词")}
-            </label>
-            <label className="inline-flex items-center gap-1.5">
-              <input
-                type="checkbox"
-                checked={cfg.dailyEnabled}
-                onChange={(e) => void save({ dailyEnabled: e.target.checked })}
-                className="h-3.5 w-3.5 accent-[var(--color-accent)]"
-              />
-              {t("每天发一份个人日报")}
-            </label>
-          </div>
-          </details>
-        </section>
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Clock className="size-4 text-primary" /> {t("推送节奏")}
+            </CardTitle>
+            <CardDescription>{t("达到单发分数立即发送，其余符合攒批分数的内容定时汇总。分数越高，推送越少。")}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <FieldGroup className="gap-5">
+              <div className="grid grid-cols-2 gap-4">
+                <Field>
+                  <FieldLabel htmlFor="me-push-instant">{t("立即单发阈值")}</FieldLabel>
+                  <Input
+                    id="me-push-instant"
+                    type="number"
+                    min={0}
+                    max={100}
+                    defaultValue={num(s.instantScore, 70)}
+                    key={`instant-${num(s.instantScore, 70)}`}
+                    onBlur={(e) => void save({ instantScore: Number(e.target.value) })}
+                    className="tabular-nums"
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="me-push-batch">{t("攒批阈值")}</FieldLabel>
+                  <Input
+                    id="me-push-batch"
+                    type="number"
+                    min={0}
+                    max={100}
+                    defaultValue={num(s.batchScore, 60)}
+                    key={`batch-${num(s.batchScore, 60)}`}
+                    onBlur={(e) => void save({ batchScore: Number(e.target.value) })}
+                    className="tabular-nums"
+                  />
+                </Field>
+              </div>
+              <div className="grid grid-cols-2 divide-x overflow-hidden rounded-lg border text-sm">
+                <div className="bg-primary/10 px-3 py-2 text-primary">{t("≥ {n} 分 · 立即单发", { n: num(s.instantScore, 70) })}</div>
+                <div className="bg-muted/50 px-3 py-2 text-muted-foreground">{num(s.batchScore, 60) < num(s.instantScore, 70) ? t("{a}–{b} 分 · 攒批", { a: num(s.batchScore, 60), b: num(s.instantScore, 70) - 1 }) : t("同分阈值 · 超额转攒批")}</div>
+              </div>
+              <Field>
+                <FieldLabel htmlFor="me-push-hourly">{t("每小时推送上限")}</FieldLabel>
+                <Input
+                  id="me-push-hourly"
+                  type="number"
+                  min={1}
+                  max={payload.caps.maxPerHour}
+                  defaultValue={num(s.maxPerHour, 24)}
+                  key={`hourly-${num(s.maxPerHour, 24)}`}
+                  onBlur={(e) => void save({ maxPerHour: Number(e.target.value) })}
+                  className="tabular-nums"
+                />
+                <FieldDescription>{t("站点上限 {n} 条/小时", { n: payload.caps.maxPerHour })}</FieldDescription>
+              </Field>
+              <Field className="[&>[data-slot=native-select-wrapper]]:w-full">
+                <FieldLabel htmlFor="me-push-interval">{t("攒批周期")}</FieldLabel>
+                <NativeSelect
+                  id="me-push-interval"
+                  value={num(s.batchIntervalMin, 30)}
+                  onChange={(e) => void save({ batchIntervalMin: Number(e.target.value) })}
+                >
+                  <NativeSelectOption value={0}>{t("关闭攒批")}</NativeSelectOption>
+                  <NativeSelectOption value={5}>{t("每 5 分钟")}</NativeSelectOption>
+                  <NativeSelectOption value={10}>{t("每 10 分钟")}</NativeSelectOption>
+                  <NativeSelectOption value={30}>{t("每 30 分钟")}</NativeSelectOption>
+                  <NativeSelectOption value={60}>{t("每 1 小时")}</NativeSelectOption>
+                  <NativeSelectOption value={120}>{t("每 2 小时")}</NativeSelectOption>
+                </NativeSelect>
+              </Field>
+            </FieldGroup>
+          </CardContent>
+          <CardFooter className="border-t">
+            <details className="group/details w-full">
+              <summary className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+                <ChevronRight className="size-4 transition-transform group-open/details:rotate-90" />
+                {t("免打扰与其他偏好")} <span className="font-normal text-muted-foreground">{bool(s.quietEnabled, true) ? str(s.quietHours, "23:30-08:00") : t("未开启免打扰")}</span>
+              </summary>
+              <FieldGroup className="mt-4 gap-4">
+                <Field orientation="horizontal">
+                  <FieldLabel htmlFor="me-push-quiet" className="flex-1">
+                    <Moon className="size-4 text-muted-foreground" /> {t("夜间免打扰")}
+                  </FieldLabel>
+                  <Checkbox
+                    id="me-push-quiet"
+                    checked={bool(s.quietEnabled, true)}
+                    onCheckedChange={(v) => void save({ quietEnabled: v === true })}
+                  />
+                </Field>
+                <Field orientation="horizontal">
+                  <FieldLabel htmlFor="me-push-quiet-hours" className="flex-1">{t("时段")}</FieldLabel>
+                  <Input
+                    id="me-push-quiet-hours"
+                    defaultValue={str(s.quietHours, "23:30-08:00")}
+                    onBlur={(e) => void save({ quietHours: e.target.value })}
+                    className="w-36 font-mono"
+                  />
+                </Field>
+                <Field orientation="horizontal">
+                  <FieldLabel htmlFor="me-push-tz" className="flex-1">{t("时区")}</FieldLabel>
+                  <NativeSelect
+                    id="me-push-tz"
+                    value={str(s.timezone, "Asia/Shanghai")}
+                    onChange={(e) => void save({ timezone: e.target.value })}
+                  >
+                    <NativeSelectOption value="Asia/Shanghai">{t("北京时间")}</NativeSelectOption>
+                    <NativeSelectOption value="Asia/Tokyo">{t("东京时间")}</NativeSelectOption>
+                    <NativeSelectOption value="UTC">UTC</NativeSelectOption>
+                    <NativeSelectOption value="America/New_York">{t("美东时间")}</NativeSelectOption>
+                    <NativeSelectOption value="Europe/London">{t("伦敦时间")}</NativeSelectOption>
+                  </NativeSelect>
+                </Field>
+                <FieldSeparator />
+                <Field orientation="horizontal">
+                  <Checkbox
+                    id="me-push-global-blocks"
+                    checked={cfg.useGlobalBlocks}
+                    onCheckedChange={(v) => void save({ useGlobalBlocks: v === true })}
+                  />
+                  <FieldLabel htmlFor="me-push-global-blocks" className="font-normal">{t("继承全站噪音屏蔽词")}</FieldLabel>
+                </Field>
+                <Field orientation="horizontal">
+                  <Checkbox
+                    id="me-push-daily"
+                    checked={cfg.dailyEnabled}
+                    onCheckedChange={(v) => void save({ dailyEnabled: v === true })}
+                  />
+                  <FieldLabel htmlFor="me-push-daily" className="font-normal">{t("每天发一份个人日报")}</FieldLabel>
+                </Field>
+              </FieldGroup>
+            </details>
+          </CardFooter>
+        </Card>
       </div>
 
-      <section className="panel space-y-3 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div className="flex items-center gap-2 text-[14px] font-semibold text-ink-950">
-              <Sparkles size={14} className="text-accent" /> {t("实时效果预览（不会真正发出）")}
-            </div>
-            <p className="mt-0.5 text-[12px] text-ink-500">{t("用最近 180 条按你的规则试算，看命中和被拦原因分布。")}</p>
-          </div>
-          <button
-            type="button"
-            onClick={async () => {
-              setBusy("preview");
-              try {
-                const res = await fetch("/api/me/push/preview");
-                if (res.ok) setPreview((await res.json()) as Preview);
-                else notify(((await res.json()) as { error?: string }).error ?? t("试算失败"));
-              } catch {
-                notify(t("网络异常，试算失败，请重试"));
-              } finally {
-                setBusy(null);
-              }
-            }}
-            disabled={busy !== null || credentialsDirty}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-solid px-3.5 py-2 text-[12px] font-medium text-on-solid hover:bg-solid-hover disabled:opacity-50"
-          >
-            {busy === "preview" ? <Loader2 size={13} className="animate-spin" /> : <Eye size={13} />} {t("试算")}
-          </button>
-        </div>
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Sparkles className="size-4 text-primary" /> {t("实时效果预览（不会真正发出）")}
+          </CardTitle>
+          <CardDescription>{t("用最近 180 条按你的规则试算，看命中和被拦原因分布。")}</CardDescription>
+          <CardAction>
+            <Button
+              type="button"
+              size="sm"
+              onClick={async () => {
+                setBusy("preview");
+                try {
+                  const res = await fetch("/api/me/push/preview");
+                  if (res.ok) setPreview((await res.json()) as Preview);
+                  else notify(((await res.json()) as { error?: string }).error ?? t("试算失败"));
+                } catch {
+                  notify(t("网络异常，试算失败，请重试"));
+                } finally {
+                  setBusy(null);
+                }
+              }}
+              disabled={busy !== null || credentialsDirty}
+            >
+              {busy === "preview" ? <Spinner /> : <Eye />} {t("试算")}
+            </Button>
+          </CardAction>
+        </CardHeader>
 
         {preview && (
-          <div className="space-y-2.5">
-            <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-ink-200 bg-surface-hover px-3 py-2 text-[12px]">
-              <span className="font-medium text-ink-700">
+          <CardContent className="flex flex-col gap-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-medium tabular-nums">
                 {t("扫描 {scanned} 条 · 通过 {matched} 条 · 队列中 {queued} 条", { scanned: preview.scanned, matched: preview.matched, queued: preview.queued })}
               </span>
               {Object.entries(preview.rejectedBy).map(([k, v]) => (
-                <span key={k} className="rounded bg-ink-100 px-2 py-0.5 text-ink-600">
-                  {REJECTION_LABEL[k] ?? k} <span className="font-mono font-medium">{v}</span>
-                </span>
+                <Badge key={k} variant="secondary">
+                  {REJECTION_LABEL[k] ?? k} <span className="tabular-nums">{v}</span>
+                </Badge>
               ))}
             </div>
-            <div className="grid gap-3 lg:grid-cols-2">
-              <div className="rounded-lg border border-ink-200 bg-surface-hover p-3">
-                <div className="mb-1.5 text-[12px] font-medium text-deal">{t("⚡ 会立即推送")}</div>
-                <pre className="max-h-[200px] overflow-auto font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-ink-700">
+            <div className="grid gap-4 lg:grid-cols-2">
+              <div className="flex flex-col gap-2 rounded-lg border p-4">
+                <div className="text-sm font-medium text-deal">{t("⚡ 会立即推送")}</div>
+                <pre className="max-h-52 overflow-auto font-mono text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground">
                   {preview.instant.length ? preview.instant.join("\n") : t("（当前条件下没有立即推送的条目）")}
                 </pre>
               </div>
-              <div className="rounded-lg border border-ink-200 bg-surface-hover p-3">
-                <div className="mb-1.5 text-[12px] font-medium text-accent">{t("📦 会进攒批")}</div>
-                <pre className="max-h-[200px] overflow-auto font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-ink-700">
+              <div className="flex flex-col gap-2 rounded-lg border p-4">
+                <div className="text-sm font-medium text-primary">{t("📦 会进攒批")}</div>
+                <pre className="max-h-52 overflow-auto font-mono text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground">
                   {preview.batch.length ? preview.batch.join("\n") : t("（当前条件下没有攒批条目）")}
                 </pre>
               </div>
             </div>
-          </div>
+          </CardContent>
         )}
-      </section>
+      </Card>
 
-      <section className="panel overflow-hidden">
-        <div className="flex items-center justify-between border-b border-ink-100 px-5 py-3">
-          <span className="text-[14px] font-semibold text-ink-950">{t("我的推送记录")}</span>
-          <div className="flex items-center gap-3 text-[12px] text-ink-500">
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("我的推送记录")}</CardTitle>
+          <CardDescription className="flex flex-wrap gap-x-3 tabular-nums">
             <span>{t("近 24h 已发 {n}", { n: payload.stats.sentLast24h })}</span>
             <span>{t("队列 {n}", { n: payload.stats.queued })}</span>
-            <button
+          </CardDescription>
+          <CardAction>
+            <Button
               type="button"
+              variant="ghost"
+              size="sm"
               onClick={() => void loadLogs()}
-              className="font-medium text-accent hover:underline"
             >
+              <RefreshCw className={logsLoading ? "animate-spin" : undefined} />
               {t("刷新")}
-            </button>
-          </div>
-        </div>
-        <div className="max-h-[360px] divide-y divide-ink-100 overflow-auto">
-          {logs.length === 0 && <div className="px-5 py-8 text-center text-[12px] text-ink-500">{logsLoading ? t("正在加载记录…") : t("暂无推送记录")}</div>}
-          {logs.map((l) => (
-            <div key={l.id} className="px-5 py-2.5">
-              <div className="flex flex-wrap items-center gap-2 text-[12px]">
-                <span className="rounded-md bg-ink-100 px-2 py-0.5 font-medium text-ink-700">
-                  {l.kind === "instant" ? t("即时") : l.kind === "batch" ? t("攒批") : l.kind}
-                </span>
-                <span className="font-mono text-ink-500">{l.created_at.replace("T", " ").slice(5, 19)}</span>
-                <span className="text-ink-600">{t("{n} 条", { n: l.count })}</span>
-                {l.ok === 0 && <span className="rounded bg-alert-subtle px-1.5 py-0.5 text-alert">{t("失败")}</span>}
-                {l.reason && <span className="truncate text-ink-500">· {l.reason}</span>}
-              </div>
-              <pre className="mt-1 max-h-[64px] overflow-hidden font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-ink-600">
-                {(l.text ?? "").slice(0, 200)}
-              </pre>
-              {l.error && <div className="mt-1 font-mono text-[11px] text-alert">{l.error}</div>}
+            </Button>
+          </CardAction>
+        </CardHeader>
+        <CardContent>
+          {logs.length === 0 ? (
+            <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">{logsLoading ? t("正在加载记录…") : t("暂无推送记录")}</div>
+          ) : (
+            <div className="max-h-[360px] divide-y overflow-auto rounded-lg border">
+              {logs.map((l) => (
+                <div key={l.id} className="flex flex-col gap-1 px-4 py-3">
+                  <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <Badge variant="secondary">
+                      {l.kind === "instant" ? t("即时") : l.kind === "batch" ? t("攒批") : l.kind}
+                    </Badge>
+                    <span className="text-muted-foreground tabular-nums">{l.created_at.replace("T", " ").slice(5, 19)}</span>
+                    <span>{t("{n} 条", { n: l.count })}</span>
+                    {l.ok === 0 && <Badge variant="alert">{t("失败")}</Badge>}
+                    {l.reason && <span className="truncate text-muted-foreground">· {l.reason}</span>}
+                  </div>
+                  <pre className="max-h-16 overflow-hidden font-mono text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground">
+                    {(l.text ?? "").slice(0, 200)}
+                  </pre>
+                  {l.error && <div className="font-mono text-xs text-destructive">{l.error}</div>}
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-      </section>
+          )}
+        </CardContent>
+      </Card>
 
       {boot.siteMode === "public" && !boot.isAdmin && (
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-ink-200 pt-4 text-[12px]">
-          <span className="text-ink-500">{t("还想细调？")}</span>
-          <a href="#push" className="inline-flex items-center gap-1 font-medium text-accent hover:underline">{t("分类、价格与路由规则")} <ChevronRight size={12} /></a>
-          <a href="#rules" className="inline-flex items-center gap-1 font-medium text-accent hover:underline">{t("关注词与屏蔽词")} <ChevronRight size={12} /></a>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-2 border-t pt-4 text-sm">
+          <span className="text-muted-foreground">{t("还想细调？")}</span>
+          <Button asChild variant="link" size="sm"><a href="#push">{t("分类、价格与路由规则")} <ChevronRight /></a></Button>
+          <Button asChild variant="link" size="sm"><a href="#rules">{t("关注词与屏蔽词")} <ChevronRight /></a></Button>
         </div>
       )}
     </fieldset>

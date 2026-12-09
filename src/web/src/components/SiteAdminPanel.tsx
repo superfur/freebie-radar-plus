@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import {
   Ban,
   Check,
   Copy,
   DownloadCloud,
   KeyRound,
-  Loader2,
   Lock,
   Megaphone,
   RefreshCw,
@@ -15,6 +14,20 @@ import {
 } from "lucide-react";
 import { getToken } from "../lib/auth.ts";
 import { t } from "../lib/i18n.ts";
+import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
+import { Field, FieldDescription, FieldGroup, FieldLabel, FieldSeparator } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Spinner } from "@/components/ui/spinner";
+import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { SwitchRow } from "./SwitchRow.tsx";
 
 type Access = {
   loginEnabled: boolean;
@@ -89,17 +102,29 @@ const authHeaders = (): Record<string, string> => {
 
 const jsonAuth = (): Record<string, string> => ({ "content-type": "application/json", ...authHeaders() });
 
-function Section({ icon: Icon, title, desc, children }: { icon: typeof Users; title: string; desc?: string; children: React.ReactNode }) {
+function Section({ icon: Icon, title, desc, action, children }: { icon: typeof Users; title: string; desc?: string; action?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section className="panel space-y-3 p-5">
-      <div className="flex items-center gap-2 text-[14px] font-semibold text-ink-950">
-        <Icon size={14} className="text-accent" /> {title}
-      </div>
-      {desc && <p className="text-[12px] leading-relaxed text-ink-500">{desc}</p>}
-      {children}
-    </section>
+    <Card>
+      <CardHeader className="max-sm:has-data-[slot=card-action]:grid-cols-1">
+        <CardTitle className="flex items-center gap-2">
+          <Icon className="size-4 text-muted-foreground" /> {title}
+        </CardTitle>
+        {desc && <CardDescription>{desc}</CardDescription>}
+        {action && <CardAction className="max-sm:col-start-1 max-sm:row-span-1 max-sm:row-start-auto max-sm:justify-self-start">{action}</CardAction>}
+      </CardHeader>
+      <CardContent className="flex flex-col gap-6">{children}</CardContent>
+    </Card>
   );
 }
+
+const copyText = async (text: string, notify: (m: string) => void) => {
+  try {
+    await navigator.clipboard.writeText(text);
+    notify(t("已复制"));
+  } catch {
+    /* clipboard 不可用时用户可以手动选择 */
+  }
+};
 
 const MODE_LABEL: Record<string, string> = {
   git: t("Git 源码直跑"),
@@ -117,7 +142,6 @@ export function SiteAdminPanel({ onPublicConfigChange }: { onPublicConfigChange?
   const [check, setCheck] = useState<UpdateCheck | null>(null);
   const [job, setJob] = useState<UpdateJob | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [msg, setMsg] = useState<string | null>(null);
   const [inviteCount, setInviteCount] = useState(5);
   const [inviteUses, setInviteUses] = useState(1);
   const [inviteDays, setInviteDays] = useState(0);
@@ -130,8 +154,7 @@ export function SiteAdminPanel({ onPublicConfigChange }: { onPublicConfigChange?
   const [issued, setIssued] = useState<string | null>(null);
 
   const notify = useCallback((m: string) => {
-    setMsg(m);
-    setTimeout(() => setMsg(null), 2600);
+    toast(m);
   }, []);
 
   const loadAll = useCallback(async () => {
@@ -218,134 +241,114 @@ export function SiteAdminPanel({ onPublicConfigChange }: { onPublicConfigChange?
   }, [notify]);
 
   return (
-    <div className="space-y-4">
-      {msg && (
-        <div className="toast-enter fixed bottom-6 left-1/2 z-[60] -translate-x-1/2 rounded-lg border border-ink-700 bg-solid px-3.5 py-2 text-[12px] font-medium text-on-solid">
-          {msg}
-        </div>
-      )}
-
+    <div className="flex flex-col gap-6">
       <Section
         icon={ShieldCheck}
         title={t("访问控制")}
         desc={t("登录与注册规则保存后立即生效；普通账号登录不会获得站点管理权限。")}
       >
         {!access ? (
-          <div className="text-[12px] text-ink-500">{t("加载中…")}</div>
+          <div className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner aria-hidden /> {t("加载中…")}</div>
         ) : (
-          <div className="space-y-2.5">
-            <label className="flex items-center justify-between gap-2 rounded-lg border border-ink-200 bg-surface-hover px-3 py-2 text-[12px] text-ink-800">
-              <span>{t("开放登录入口")}</span>
-              <input
-                type="checkbox"
-                checked={access.loginEnabled}
-                onChange={(e) => void patchAccess({ loginEnabled: e.target.checked })}
-                className="h-3.5 w-3.5 accent-[var(--color-accent)]"
+          <FieldGroup className="gap-6">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <SwitchRow
+                label={t("开放登录入口")}
+                value={access.loginEnabled}
+                onChange={(v) => void patchAccess({ loginEnabled: v })}
               />
-            </label>
-            <label className="flex items-center justify-between gap-2 rounded-lg border border-ink-200 bg-surface-hover px-3 py-2 text-[12px] text-ink-800">
-              <span>{t("关闭登录时同步暂停个人端（维护模式）")}</span>
-              <input
-                type="checkbox"
-                checked={access.suspendUserSessionsOnClose}
-                onChange={(e) => void patchAccess({ suspendUserSessionsOnClose: e.target.checked })}
-                className="h-3.5 w-3.5 accent-[var(--color-accent)]"
+              <SwitchRow
+                label={t("关闭登录时同步暂停个人端（维护模式）")}
+                value={access.suspendUserSessionsOnClose}
+                onChange={(v) => void patchAccess({ suspendUserSessionsOnClose: v })}
               />
-            </label>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[12px] text-ink-700">{t("注册模式")}</span>
-              {(
-                [
-                  ["open", t("开放注册")],
-                  ["invite", t("邀请码注册")],
-                  ["closed", t("停止新注册")],
-                ] as const
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => void patchAccess({ registrationMode: key })}
-                  className={
-                    "rounded-lg border px-2.5 py-1 text-[12px] font-medium " +
-                    (access.registrationMode === key
-                      ? "border-brand-border bg-brand-subtle text-accent"
-                      : "border-ink-200 bg-surface text-ink-700 hover:bg-ink-100")
-                  }
-                >
-                  {label}
-                </button>
-              ))}
             </div>
-            <label className="flex items-center justify-between gap-2 rounded-lg border border-ink-200 bg-surface-hover px-3 py-2 text-[12px] text-ink-800">
-              <span>{t("最低 LINUX DO 信任等级")}</span>
-              <select
-                value={access.minTrustLevel}
-                onChange={(e) => void patchAccess({ minTrustLevel: Number(e.target.value) })}
-                className="rounded border border-ink-200 bg-surface px-2 py-1 text-[12px] text-ink-900 outline-none focus:border-accent"
+            <Field>
+              <FieldLabel>{t("注册模式")}</FieldLabel>
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                value={access.registrationMode}
+                onValueChange={(picked) => {
+                  const key = (["open", "invite", "closed"] as const).find((mode) => mode === picked);
+                  if (key) void patchAccess({ registrationMode: key });
+                }}
+                className="w-fit flex-wrap"
               >
-                {[0, 1, 2, 3, 4].map((n) => (
-                  <option key={n} value={n}>
-                    TL{n}
-                  </option>
+                {(
+                  [
+                    ["open", t("开放注册")],
+                    ["invite", t("邀请码注册")],
+                    ["closed", t("停止新注册")],
+                  ] as const
+                ).map(([key, label]) => (
+                  <ToggleGroupItem key={key} value={key} className="px-3">
+                    {label}
+                  </ToggleGroupItem>
                 ))}
-              </select>
-            </label>
-            <label className="flex items-center justify-between gap-2 rounded-lg border border-ink-200 bg-surface-hover px-3 py-2 text-[12px] text-ink-800">
-              <span>
-                {t("注册名额上限")}
-                <span className="ml-1.5 text-[11px] text-ink-500">{t("0 = 不限；满了只挡新注册，老用户照常登录")}</span>
-              </span>
-              <input
-                type="number"
-                min={0}
-                max={100000}
-                value={access.maxUsers}
-                onChange={(e) => void patchAccess({ maxUsers: Number(e.target.value) })}
-                className="w-24 rounded border border-ink-200 bg-surface px-2 py-1 text-right text-[12px] text-ink-900 outline-none focus:border-accent"
-              />
-            </label>
-          </div>
+              </ToggleGroup>
+            </Field>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field>
+                <FieldLabel htmlFor="site-min-tl">{t("最低 LINUX DO 信任等级")}</FieldLabel>
+                <NativeSelect
+                  id="site-min-tl"
+                  value={access.minTrustLevel}
+                  onChange={(e) => void patchAccess({ minTrustLevel: Number(e.target.value) })}
+                >
+                  {[0, 1, 2, 3, 4].map((n) => (
+                    <NativeSelectOption key={n} value={n}>
+                      TL{n}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="site-max-users">{t("注册名额上限")}</FieldLabel>
+                <Input
+                  id="site-max-users"
+                  type="number"
+                  min={0}
+                  max={100000}
+                  value={access.maxUsers}
+                  onChange={(e) => void patchAccess({ maxUsers: Number(e.target.value) })}
+                  className="w-32 tabular-nums"
+                />
+                <FieldDescription>{t("0 = 不限；满了只挡新注册，老用户照常登录")}</FieldDescription>
+              </Field>
+            </div>
+          </FieldGroup>
         )}
       </Section>
 
-      <Section icon={Lock} title={t("登录墙")} desc={t("开启后未登录访客只看得到登录页；RSS 订阅改用站点级 token。开关由 LOGIN_REQUIRED 环境变量控制，改完重启生效。")}>
-        <div className="flex flex-wrap items-center gap-2 text-[12px]">
-          <span
-            className={
-              "rounded px-2 py-0.5 font-mono " +
-              (feedToken?.loginRequired ? "bg-alert-subtle text-alert" : "bg-ink-100 text-ink-600")
-            }
-          >
+      <Section
+        icon={Lock}
+        title={t("登录墙")}
+        desc={t("开启后未登录访客只看得到登录页；RSS 订阅改用站点级 token。开关由 LOGIN_REQUIRED 环境变量控制，改完重启生效。")}
+        action={
+          <Badge variant={feedToken?.loginRequired ? "alert" : "secondary"} className="font-mono">
             LOGIN_REQUIRED {feedToken?.loginRequired ? t("生效中") : t("未启用")}
-          </span>
-          <span className="text-ink-500">
-            {feedToken?.loginRequired
-              ? t("未登录访客访问任何数据接口都会得到 401，只有 OAuth 登录与站点元信息放行。")
-              : t("当前访客可匿名浏览；开启需要 SITE_MODE=public 且配好任一登录方式。")}
-          </span>
-        </div>
+          </Badge>
+        }
+      >
+        <p className="text-sm text-muted-foreground">
+          {feedToken?.loginRequired
+            ? t("未登录访客访问任何数据接口都会得到 401，只有 OAuth 登录与站点元信息放行。")
+            : t("当前访客可匿名浏览；开启需要 SITE_MODE=public 且配好任一登录方式。")}
+        </p>
 
         {feedToken && (
-          <div className="rounded-lg border border-ink-200 bg-surface-hover p-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[12px] font-medium text-ink-900">{t("站点级 Feed 链接")}</span>
-              <div className="flex items-center gap-1.5">
-                <button
+          <Field>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <FieldLabel>{t("站点级 Feed 链接")}</FieldLabel>
+              <div className="flex items-center gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => void copyText(feedToken.url, notify)}>
+                  <Copy /> {t("复制")}
+                </Button>
+                <Button
                   type="button"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(feedToken.url);
-                      notify(t("已复制"));
-                    } catch {
-                      /* clipboard 不可用时用户可以手动选择 */
-                    }
-                  }}
-                  className="inline-flex items-center gap-1 rounded-md border border-ink-200 bg-surface px-2 py-1 text-[12px] font-medium text-ink-700 hover:bg-ink-100"
-                >
-                  <Copy size={12} /> {t("复制")}
-                </button>
-                <button
-                  type="button"
+                  variant="outline"
+                  size="sm"
                   disabled={busy !== null || feedToken.source === "env"}
                   onClick={async () => {
                     setBusy("feed-token");
@@ -359,52 +362,53 @@ export function SiteAdminPanel({ onPublicConfigChange }: { onPublicConfigChange?
                       setBusy(null);
                     }
                   }}
-                  className="inline-flex items-center gap-1 rounded-md border border-ink-200 bg-surface px-2 py-1 text-[12px] font-medium text-ink-700 hover:bg-ink-100 disabled:opacity-60"
                 >
-                  {busy === "feed-token" ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />} {t("重置")}
-                </button>
+                  {busy === "feed-token" ? <Spinner /> : <RefreshCw />} {t("重置")}
+                </Button>
               </div>
             </div>
-            <code className="mt-1.5 block overflow-x-auto rounded border border-ink-200 bg-surface px-2 py-1.5 font-mono text-[11px] whitespace-nowrap text-ink-700">
+            <code className="block overflow-x-auto rounded-md border bg-muted px-3 py-2 font-mono text-sm whitespace-nowrap">
               {feedToken.url}
             </code>
-            <p className="mt-1 text-[11px] leading-relaxed text-ink-500">
+            <FieldDescription>
               {feedToken.source === "env"
                 ? t("token 来自 SITE_FEED_TOKEN 环境变量，面板改不了；要换请在部署配置里修改后重启。")
                 : t("重置后旧 token 立即失效，已分发的订阅链接需要重新分发。")}
-            </p>
-          </div>
+            </FieldDescription>
+          </Field>
         )}
       </Section>
+
       <Section icon={Ticket} title={t("邀请码")} desc={t("为新用户生成邀请码，可设置使用次数与有效期；已有账号无需重复注册。")}>
-        <div className="flex flex-wrap items-end gap-2">
+        <div className="flex flex-wrap items-end gap-4">
           {[
             { label: t("数量"), value: inviteCount, set: setInviteCount, max: 50 },
             { label: t("每码可用次数"), value: inviteUses, set: setInviteUses, max: 10000 },
             { label: t("有效天数（0=永久）"), value: inviteDays, set: setInviteDays, max: 3650 },
-          ].map((f) => (
-            <label key={f.label} className="block">
-              <span className="block text-[12px] text-ink-600">{f.label}</span>
-              <input
+          ].map((f, idx) => (
+            <Field key={f.label} className="w-36">
+              <FieldLabel htmlFor={`invite-f-${idx}`}>{f.label}</FieldLabel>
+              <Input
+                id={`invite-f-${idx}`}
                 type="number"
                 min={0}
                 max={f.max}
                 value={f.value}
                 onChange={(e) => f.set(Number(e.target.value))}
-                className="mt-1 w-[110px] rounded-lg border border-ink-200 bg-surface px-2 py-1.5 text-[12px] text-ink-950 outline-none focus:border-accent"
+                className="tabular-nums"
               />
-            </label>
+            </Field>
           ))}
-          <label className="block">
-            <span className="block text-[12px] text-ink-600">{t("备注")}</span>
-            <input
+          <Field className="w-48">
+            <FieldLabel htmlFor="invite-note">{t("备注")}</FieldLabel>
+            <Input
+              id="invite-note"
               value={inviteNote}
               onChange={(e) => setInviteNote(e.target.value)}
               placeholder={t("可选")}
-              className="mt-1 w-[150px] rounded-lg border border-ink-200 bg-surface px-2 py-1.5 text-[12px] text-ink-950 outline-none focus:border-accent"
             />
-          </label>
-          <button
+          </Field>
+          <Button
             type="button"
             onClick={async () => {
               setBusy("invite");
@@ -424,174 +428,240 @@ export function SiteAdminPanel({ onPublicConfigChange }: { onPublicConfigChange?
               }
             }}
             disabled={busy !== null}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-solid px-3 py-1.5 text-[12px] font-medium text-on-solid hover:bg-solid-hover disabled:opacity-60"
           >
-            {busy === "invite" ? <Loader2 size={12} className="animate-spin" /> : <Ticket size={12} />} {t("生成")}
-          </button>
+            {busy === "invite" ? <Spinner /> : <Ticket />} {t("生成")}
+          </Button>
         </div>
 
-        <div className="max-h-[260px] divide-y divide-ink-100 overflow-auto rounded-lg border border-ink-200">
-          {invites.length === 0 && <div className="px-3 py-6 text-center text-[12px] text-ink-500">{t("还没有邀请码")}</div>}
-          {invites.map((v) => (
-            <div key={v.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-[12px]">
-              <code className="font-mono font-medium text-ink-900">{v.code}</code>
-              <span className="text-ink-500">
-                {v.used_count}/{v.max_uses}
-              </span>
-              {v.note && <span className="text-ink-500">· {v.note}</span>}
-              {v.expires_at && <span className="text-ink-400">{t("· {date} 到期", { date: v.expires_at.slice(0, 10) })}</span>}
-              {v.disabled === 1 && <span className="rounded bg-ink-100 px-1.5 py-0.5 text-ink-600">{t("已停用")}</span>}
-              <div className="ml-auto flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(v.code);
-                      notify(t("已复制"));
-                    } catch {
-                      /* ignore */
-                    }
-                  }}
-                  className="rounded p-1 text-ink-400 hover:bg-ink-100 hover:text-ink-900"
-                  title={t("复制")}
-                >
-                  <Copy size={12} />
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const res = await fetch("/api/admin/invites/" + v.id, {
-                      method: "PATCH",
-                      headers: jsonAuth(),
-                      body: JSON.stringify({ disabled: v.disabled !== 1 }),
-                    });
-                    if (res.ok) setInvites(((await res.json()) as { codes: Invite[] }).codes);
-                  }}
-                  className="rounded px-1.5 py-0.5 text-[12px] text-ink-600 hover:bg-ink-100"
-                >
-                  {v.disabled === 1 ? t("启用") : t("停用")}
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const res = await fetch("/api/admin/invites/" + v.id, { method: "DELETE", headers: authHeaders() });
-                    if (res.ok) setInvites(((await res.json()) as { codes: Invite[] }).codes);
-                  }}
-                  className="rounded px-1.5 py-0.5 text-[12px] text-alert hover:bg-ink-100"
-                >
-                  {t("删除")}
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
+        {invites.length === 0 ? (
+          <Empty className="border">
+            <EmptyHeader>
+              <EmptyDescription>{t("还没有邀请码")}</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        ) : (
+          <div className="max-h-80 overflow-auto rounded-lg border">
+            <Table>
+              <TableBody>
+                {invites.map((v) => (
+                  <TableRow key={v.id}>
+                    <TableCell className="font-mono font-medium">{v.code}</TableCell>
+                    <TableCell className="text-muted-foreground tabular-nums">
+                      {v.used_count}/{v.max_uses}
+                    </TableCell>
+                    <TableCell className="max-w-48 truncate text-muted-foreground">
+                      {v.note && <>· {v.note}</>}
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {v.expires_at && t("· {date} 到期", { date: v.expires_at.slice(0, 10) })}
+                    </TableCell>
+                    <TableCell>
+                      {v.disabled === 1 && <Badge variant="secondary">{t("已停用")}</Badge>}
+                    </TableCell>
+                    <TableCell className="w-0">
+                      <div className="flex items-center justify-end gap-1">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={() => void copyText(v.code, notify)}
+                          title={t("复制")}
+                          aria-label={t("复制")}
+                        >
+                          <Copy />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={async () => {
+                            const res = await fetch("/api/admin/invites/" + v.id, {
+                              method: "PATCH",
+                              headers: jsonAuth(),
+                              body: JSON.stringify({ disabled: v.disabled !== 1 }),
+                            });
+                            if (res.ok) setInvites(((await res.json()) as { codes: Invite[] }).codes);
+                          }}
+                        >
+                          {v.disabled === 1 ? t("启用") : t("停用")}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={async () => {
+                            const res = await fetch("/api/admin/invites/" + v.id, { method: "DELETE", headers: authHeaders() });
+                            if (res.ok) setInvites(((await res.json()) as { codes: Invite[] }).codes);
+                          }}
+                          className="text-destructive hover:text-destructive"
+                        >
+                          {t("删除")}
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
       </Section>
 
-            <Section icon={Users} title={t("已注册用户（{n}）", { n: users.length })} desc={t("封禁会同时清掉该用户的登录态；个人 Bot 推送也会随之停用。本地账号没有第三方授权，只能由管理员在这里创建。")}>
-        <div className="max-h-[280px] divide-y divide-ink-100 overflow-auto rounded-lg border border-ink-200">
-          {users.length === 0 && <div className="px-3 py-6 text-center text-[12px] text-ink-500">{t("还没有用户")}</div>}
-          {users.map((u) => (
-            <div key={u.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-[12px]">
-              <span className="font-medium text-ink-900">{u.name ?? u.username}</span>
-              <span className="text-ink-500">@{u.username}</span>
-              <span className="rounded bg-ink-100 px-1.5 py-0.5 text-ink-600">TL{u.trust_level}</span>
-              <span className="text-ink-500">
-                {t("收藏 {starred} · 关闭 {hidden}", { starred: u.starred, hidden: u.hidden })} {u.push_enabled === 1 ? t("· 个人推送") : ""}
-              </span>
-              <span className="text-ink-400">{t("最近 {date}", { date: u.last_login_at.slice(0, 10) })}</span>
-              {u.disabled === 1 && <span className="rounded bg-alert-subtle px-1.5 py-0.5 text-alert">{t("已封禁")}</span>}
-              <button
-                type="button"
-                onClick={() => {
-                  setResetFor(resetFor === u.id ? null : u.id);
-                  setResetPass("");
-                  setIssued(null);
-                }}
-                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[12px] text-ink-600 hover:bg-ink-100"
-              >
-                <KeyRound size={11} /> {t("重置密码")}
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  const res = await fetch("/api/admin/users/" + u.id, {
-                    method: "PATCH",
-                    headers: jsonAuth(),
-                    body: JSON.stringify({ disabled: u.disabled !== 1 }),
-                  });
-                  if (res.ok) {
-                    setUsers((prev) => prev.map((x) => (x.id === u.id ? { ...x, disabled: u.disabled === 1 ? 0 : 1 } : x)));
-                    notify(u.disabled === 1 ? t("已解封") : t("已封禁"));
-                  }
-                }}
-                className="ml-auto inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[12px] text-ink-600 hover:bg-ink-100"
-              >
-                {u.disabled === 1 ? <Check size={11} /> : <Ban size={11} />}
-                {u.disabled === 1 ? t("解封") : t("封禁")}
-              </button>
-              {resetFor === u.id && (
-                <div className="flex w-full flex-wrap items-center gap-2 rounded-md border border-ink-200 bg-surface-hover px-2 py-1.5">
-                  <input
-                    value={resetPass}
-                    onChange={(e) => setResetPass(e.target.value)}
-                    placeholder={t("新密码（留空则生成一次性密码）")}
-                    maxLength={128}
-                    className="w-[220px] rounded border border-ink-200 bg-surface px-2 py-1 font-mono text-[12px] text-ink-950 outline-none focus:border-accent"
-                  />
-                  <button
-                    type="button"
-                    disabled={busy !== null}
-                    onClick={async () => {
-                      setBusy("reset-password");
-                      try {
-                        const res = await fetch("/api/admin/users/" + u.id + "/password", {
-                          method: "POST",
-                          headers: jsonAuth(),
-                          body: JSON.stringify(resetPass ? { password: resetPass } : {}),
-                        });
-                        const data = (await res.json().catch(() => ({}))) as { password?: string; error?: string };
-                        if (!res.ok) return notify(data.error ?? t("重置失败"));
-                        setIssued(data.password ?? t("已重置，旧密码立即失效"));
-                        setResetPass("");
-                      } finally {
-                        setBusy(null);
-                      }
-                    }}
-                    className="inline-flex items-center gap-1 rounded-md bg-solid px-2 py-1 text-[12px] font-medium text-on-solid hover:bg-solid-hover disabled:opacity-60"
-                  >
-                    {busy === "reset-password" ? <Loader2 size={11} className="animate-spin" /> : <KeyRound size={11} />} {t("确认重置")}
-                  </button>
-                  {issued && <code className="rounded bg-surface px-1.5 py-0.5 font-mono text-[11px] text-deal">{issued}</code>}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
+      <Section icon={Users} title={t("已注册用户（{n}）", { n: users.length })} desc={t("封禁会同时清掉该用户的登录态；个人 Bot 推送也会随之停用。本地账号没有第三方授权，只能由管理员在这里创建。")}>
+        {users.length === 0 ? (
+          <Empty className="border">
+            <EmptyHeader>
+              <EmptyDescription>{t("还没有用户")}</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        ) : (
+          <div className="max-h-96 overflow-auto rounded-lg border">
+            <Table>
+              <TableBody>
+                {users.map((u) => (
+                  <Fragment key={u.id}>
+                    <TableRow>
+                      <TableCell>
+                        <div className="flex flex-col">
+                          <span className="font-medium">{u.name ?? u.username}</span>
+                          <span className="text-xs text-muted-foreground">@{u.username}</span>
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex items-center gap-1.5">
+                          <Badge variant="secondary">TL{u.trust_level}</Badge>
+                          {u.disabled === 1 && <Badge variant="alert">{t("已封禁")}</Badge>}
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">
+                        {t("收藏 {starred} · 关闭 {hidden}", { starred: u.starred, hidden: u.hidden })} {u.push_enabled === 1 ? t("· 个人推送") : ""}
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">{t("最近 {date}", { date: u.last_login_at.slice(0, 10) })}</TableCell>
+                      <TableCell className="w-0">
+                        <div className="flex items-center justify-end gap-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            aria-expanded={resetFor === u.id}
+                            onClick={() => {
+                              setResetFor(resetFor === u.id ? null : u.id);
+                              setResetPass("");
+                              setIssued(null);
+                            }}
+                          >
+                            <KeyRound /> {t("重置密码")}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={async () => {
+                              const res = await fetch("/api/admin/users/" + u.id, {
+                                method: "PATCH",
+                                headers: jsonAuth(),
+                                body: JSON.stringify({ disabled: u.disabled !== 1 }),
+                              });
+                              if (res.ok) {
+                                setUsers((prev) => prev.map((x) => (x.id === u.id ? { ...x, disabled: u.disabled === 1 ? 0 : 1 } : x)));
+                                notify(u.disabled === 1 ? t("已解封") : t("已封禁"));
+                              }
+                            }}
+                            className={u.disabled === 1 ? undefined : "text-destructive hover:text-destructive"}
+                          >
+                            {u.disabled === 1 ? <Check /> : <Ban />}
+                            {u.disabled === 1 ? t("解封") : t("封禁")}
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                    {resetFor === u.id && (
+                      <TableRow className="bg-muted/50 hover:bg-muted/50">
+                        <TableCell colSpan={5}>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Input
+                              value={resetPass}
+                              onChange={(e) => setResetPass(e.target.value)}
+                              placeholder={t("新密码（留空则生成一次性密码）")}
+                              maxLength={128}
+                              className="w-64 font-mono"
+                            />
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={busy !== null}
+                              onClick={async () => {
+                                setBusy("reset-password");
+                                try {
+                                  const res = await fetch("/api/admin/users/" + u.id + "/password", {
+                                    method: "POST",
+                                    headers: jsonAuth(),
+                                    body: JSON.stringify(resetPass ? { password: resetPass } : {}),
+                                  });
+                                  const data = (await res.json().catch(() => ({}))) as { password?: string; error?: string };
+                                  if (!res.ok) return notify(data.error ?? t("重置失败"));
+                                  setIssued(data.password ?? t("已重置，旧密码立即失效"));
+                                  setResetPass("");
+                                } finally {
+                                  setBusy(null);
+                                }
+                              }}
+                            >
+                              {busy === "reset-password" ? <Spinner /> : <KeyRound />} {t("确认重置")}
+                            </Button>
+                            {issued && (
+                              <span className="inline-flex items-center gap-1">
+                                <code className="rounded-md bg-deal-subtle px-2 py-1 font-mono text-sm text-deal select-all">{issued}</code>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  onClick={() => void copyText(issued, notify)}
+                                  title={t("复制")}
+                                  aria-label={t("复制")}
+                                >
+                                  <Copy />
+                                </Button>
+                              </span>
+                            )}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </Fragment>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
 
         {/* 本地账号（账号密码登录）：站点不开放自助注册，只能在这里发号 */}
-        <div className="flex flex-wrap items-end gap-2">
-          <label className="block">
-            <span className="block text-[12px] text-ink-600">{t("本地账号用户名")}</span>
-            <input
+        <div className="flex flex-wrap items-end gap-4 border-t pt-6">
+          <Field className="w-48">
+            <FieldLabel htmlFor="local-name">{t("本地账号用户名")}</FieldLabel>
+            <Input
+              id="local-name"
               value={localName}
               onChange={(e) => setLocalName(e.target.value)}
               placeholder="member-01"
               maxLength={32}
-              className="mt-1 w-[160px] rounded-lg border border-ink-200 bg-surface px-2 py-1.5 font-mono text-[12px] text-ink-950 outline-none focus:border-accent"
+              className="font-mono"
             />
-          </label>
-          <label className="block">
-            <span className="block text-[12px] text-ink-600">{t("初始密码")}</span>
-            <input
+          </Field>
+          <Field className="w-52">
+            <FieldLabel htmlFor="local-pass">{t("初始密码")}</FieldLabel>
+            <Input
+              id="local-pass"
               value={localPass}
               onChange={(e) => setLocalPass(e.target.value)}
               placeholder={t("至少 8 位")}
               maxLength={128}
-              className="mt-1 w-[180px] rounded-lg border border-ink-200 bg-surface px-2 py-1.5 font-mono text-[12px] text-ink-950 outline-none focus:border-accent"
+              className="font-mono"
             />
-          </label>
-          <button
+          </Field>
+          <Button
             type="button"
+            variant="outline"
             disabled={busy !== null || !localName.trim() || localPass.length < 8}
             onClick={async () => {
               setBusy("create-local");
@@ -611,167 +681,184 @@ export function SiteAdminPanel({ onPublicConfigChange }: { onPublicConfigChange?
                 setBusy(null);
               }
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-ink-200 bg-surface px-3 py-1.5 text-[12px] font-medium text-ink-700 hover:bg-ink-100 disabled:opacity-60"
           >
-            {busy === "create-local" ? <Loader2 size={12} className="animate-spin" /> : <KeyRound size={12} />} {t("创建本地账号")}
-          </button>
+            {busy === "create-local" ? <Spinner /> : <KeyRound />} {t("创建本地账号")}
+          </Button>
         </div>
       </Section>
 
       <Section icon={Megaphone} title={t("入站公告与新手引导")} desc={t("公告按版本提示一次，不阻断浏览；聚光灯导览会带新访客走一遍主要入口。两者各自有版本号，改版本号后所有人下次进站重看一次。")}>
         {!onboarding ? (
-          <div className="text-[12px] text-ink-500">{t("加载中…")}</div>
+          <div className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner aria-hidden /> {t("加载中…")}</div>
         ) : (
-          <div className="space-y-2.5">
-            <label className="block">
-              <span className="text-[12px] text-ink-700">{t("标题")}</span>
-              <input
+          <FieldGroup className="gap-6">
+            <Field>
+              <FieldLabel htmlFor="onboarding-title">{t("标题")}</FieldLabel>
+              <Input
+                id="onboarding-title"
                 defaultValue={onboarding.title}
                 onBlur={(e) => e.target.value !== onboarding.title && void saveOnboarding({ title: e.target.value })}
-                className="mt-1 w-full rounded-lg border border-ink-200 bg-surface px-2.5 py-1.5 text-[12px] text-ink-950 outline-none focus:border-accent"
               />
-            </label>
-            <label className="block">
-              <span className="text-[12px] text-ink-700">{t("正文")}</span>
-              <textarea
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="onboarding-content">{t("正文")}</FieldLabel>
+              <Textarea
+                id="onboarding-content"
                 defaultValue={onboarding.content}
                 rows={6}
                 onBlur={(e) => e.target.value !== onboarding.content && void saveOnboarding({ content: e.target.value })}
-                className="mt-1 w-full rounded-lg border border-ink-200 bg-surface px-2.5 py-1.5 text-[13px] leading-relaxed text-ink-950 outline-none focus:border-accent"
+                className="field-sizing-fixed"
               />
-            </label>
-            <div className="flex flex-wrap items-center gap-3 text-[12px] text-ink-700">
-              <label className="inline-flex items-center gap-1.5">
-                <input
-                  type="checkbox"
+            </Field>
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+              <Field orientation="horizontal" className="w-auto">
+                <Checkbox
+                  id="onboarding-enabled"
                   checked={onboarding.enabled}
-                  onChange={(e) => void saveOnboarding({ enabled: e.target.checked })}
-                  className="h-3.5 w-3.5 accent-[var(--color-accent)]"
+                  onCheckedChange={(v) => void saveOnboarding({ enabled: v === true })}
                 />
-                {t("启用公告")}
-              </label>
-              <label className="inline-flex items-center gap-1.5">
-                <input
-                  type="checkbox"
+                <FieldLabel htmlFor="onboarding-enabled" className="font-normal">{t("启用公告")}</FieldLabel>
+              </Field>
+              <Field orientation="horizontal" className="w-auto">
+                <Checkbox
+                  id="onboarding-guide"
                   checked={onboarding.showGuideCards}
-                  onChange={(e) => void saveOnboarding({ showGuideCards: e.target.checked })}
-                  className="h-3.5 w-3.5 accent-[var(--color-accent)]"
+                  onCheckedChange={(v) => void saveOnboarding({ showGuideCards: v === true })}
                 />
-                {t("显示使用指南")}
-              </label>
-              <span className="text-ink-400">{t("当前版本 v{n}", { n: onboarding.version })}</span>
-              <button
+                <FieldLabel htmlFor="onboarding-guide" className="font-normal">{t("显示使用指南")}</FieldLabel>
+              </Field>
+              <Badge variant="outline" className="tabular-nums">{t("当前版本 v{n}", { n: onboarding.version })}</Badge>
+              <Button
                 type="button"
+                variant="outline"
+                size="sm"
                 onClick={() => void saveOnboarding({ bumpVersion: true })}
-                className="rounded-lg border border-ink-200 bg-surface px-2.5 py-1 text-[12px] font-medium text-ink-700 hover:bg-ink-100"
               >
                 {t("更新版本并重新提示")}
-              </button>
+              </Button>
             </div>
 
+            <FieldSeparator />
+
             {/* 聚光灯导览：与公告共用 Onboarding 配置，但版本号独立 */}
-            <div className="flex flex-wrap items-center gap-3 border-t border-ink-100 pt-2.5 text-[12px] text-ink-700">
-              <label className="inline-flex items-center gap-1.5">
-                <input
-                  type="checkbox"
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+              <Field orientation="horizontal" className="w-auto">
+                <Checkbox
+                  id="onboarding-tour"
                   checked={onboarding.tourEnabled !== false}
-                  onChange={(e) => void saveOnboarding({ tourEnabled: e.target.checked })}
-                  className="h-3.5 w-3.5 accent-[var(--color-accent)]"
+                  onCheckedChange={(v) => void saveOnboarding({ tourEnabled: v === true })}
                 />
-                {t("启用新手导览")}
-              </label>
-              <span className="text-ink-400">{t("当前导览 v{n}", { n: onboarding.tourVersion ?? 1 })}</span>
-              <button
-                type="button"
-                onClick={() => window.dispatchEvent(new Event("radar-start-tour"))}
-                className="rounded-lg border border-ink-200 bg-surface px-2.5 py-1 text-[12px] font-medium text-ink-700 hover:bg-ink-100"
-              >
-                {t("查看导览")}
-              </button>
-              <button
-                type="button"
-                onClick={() => void saveOnboarding({ bumpTourVersion: true })}
-                className="rounded-lg border border-ink-200 bg-surface px-2.5 py-1 text-[12px] font-medium text-ink-700 hover:bg-ink-100"
-              >
-                {t("重置导览（所有人重看）")}
-              </button>
+                <FieldLabel htmlFor="onboarding-tour" className="font-normal">{t("启用新手导览")}</FieldLabel>
+              </Field>
+              <Badge variant="outline" className="tabular-nums">{t("当前导览 v{n}", { n: onboarding.tourVersion ?? 1 })}</Badge>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => window.dispatchEvent(new Event("radar-start-tour"))}
+                >
+                  {t("查看导览")}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void saveOnboarding({ bumpTourVersion: true })}
+                >
+                  {t("重置导览（所有人重看）")}
+                </Button>
+              </div>
             </div>
-          </div>
+          </FieldGroup>
         )}
       </Section>
 
-      <Section icon={DownloadCloud} title={t("版本与更新")} desc={t("容器内无法重建镜像，会如实提示边界，不会假装能自更新。")}>
-        <div className="flex flex-wrap items-center gap-2 text-[12px] text-ink-700">
-          <span className="rounded bg-ink-100 px-2 py-0.5 font-mono">
-            v{build?.version ?? "?"} {build?.commitShort ? "· " + build.commitShort : ""}
-          </span>
-          <span className="text-ink-500">{build ? (MODE_LABEL[build.runtimeMode] ?? build.runtimeMode) : ""}</span>
-          <button
-            type="button"
-            onClick={() => void runCheck()}
-            disabled={busy !== null}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-ink-200 bg-surface px-2.5 py-1 text-[12px] font-medium text-ink-700 hover:bg-ink-100 disabled:opacity-60"
-          >
-            {busy === "check" ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />} {t("检查更新")}
-          </button>
-          {check?.canAutoUpdate && (
-            <button
+      <Section
+        icon={DownloadCloud}
+        title={t("版本与更新")}
+        desc={t("容器内无法重建镜像，会如实提示边界，不会假装能自更新。")}
+        action={
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
               type="button"
-              onClick={() => void runUpdate()}
+              variant="outline"
+              size="sm"
+              onClick={() => void runCheck()}
               disabled={busy !== null}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-solid px-2.5 py-1 text-[12px] font-medium text-on-solid hover:bg-solid-hover disabled:opacity-60"
             >
-              {busy === "update" ? <Loader2 size={11} className="animate-spin" /> : <DownloadCloud size={11} />} {t("备份并一键更新")}
-            </button>
-          )}
+              {busy === "check" ? <Spinner /> : <RefreshCw />} {t("检查更新")}
+            </Button>
+            {check?.canAutoUpdate && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => void runUpdate()}
+                disabled={busy !== null}
+              >
+                {busy === "update" ? <Spinner /> : <DownloadCloud />} {t("备份并一键更新")}
+              </Button>
+            )}
+          </div>
+        }
+      >
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <Badge variant="secondary" className="font-mono">
+            v{build?.version ?? "?"} {build?.commitShort ? "· " + build.commitShort : ""}
+          </Badge>
+          <span className="text-muted-foreground">{build ? (MODE_LABEL[build.runtimeMode] ?? build.runtimeMode) : ""}</span>
         </div>
 
         {check && (
-          <div className="space-y-2 rounded-lg border border-ink-200 bg-surface-hover p-3 text-[12px] leading-relaxed">
-            <div className="text-ink-700">
+          <div className="flex flex-col gap-3 rounded-lg border p-4 text-sm">
+            <div className="font-medium">
               {check.available ? t("落后 {n} 个提交", { n: check.behind }) : t("已是最新")}
               {check.latest ? t(" · 最新 {short} {message}", { short: check.latest.short, message: check.latest.message }) : ""}
             </div>
             {check.notes.map((n) => (
-              <div key={n} className="text-ink-500">
+              <div key={n} className="text-muted-foreground">
                 · {n}
               </div>
             ))}
             {check.dirtyFiles.length > 0 && (
-              <div className="font-mono text-[11px] text-alert">{check.dirtyFiles.slice(0, 6).join(" · ")}</div>
+              <div className="font-mono text-xs text-destructive">{check.dirtyFiles.slice(0, 6).join(" · ")}</div>
             )}
-            {check.commits.slice(0, 8).map((c) => (
-              <div key={c.short} className="flex gap-2 text-ink-600">
-                <span className="font-mono text-ink-400">{c.short}</span>
-                <span className="truncate">{c.message}</span>
-              </div>
-            ))}
+            {check.commits.length > 0 && (
+              <ul className="divide-y rounded-md border">
+                {check.commits.slice(0, 8).map((c) => (
+                  <li key={c.short} className="flex gap-3 px-3 py-2">
+                    <span className="shrink-0 font-mono text-muted-foreground">{c.short}</span>
+                    <span className="truncate">{c.message}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
             {check.runtimeMode === "docker-readonly" && hostCmd && (
-              <div className="rounded border border-ink-200 bg-surface px-2 py-1.5 font-mono text-[11px] break-all text-ink-700">
+              <code className="block rounded-md border bg-muted px-3 py-2 font-mono text-xs break-all">
                 {hostCmd}
-              </div>
+              </code>
             )}
           </div>
         )}
 
         {job && (
-          <div className="space-y-1.5 rounded-lg border border-ink-200 bg-surface-hover p-3 text-[12px]">
-            <div className="flex items-center gap-2">
-              <span className="font-medium text-ink-800">{t("更新任务 {status}", { status: job.status })}</span>
-              {job.restartScheduled && <span className="text-ink-500">{t("· 已安排重启")}</span>}
-              {job.error && <span className="text-alert">· {job.error}</span>}
+          <div className="flex flex-col gap-3 rounded-lg border p-4 text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">{t("更新任务 {status}", { status: job.status })}</span>
+              {job.restartScheduled && <span className="text-muted-foreground">{t("· 已安排重启")}</span>}
+              {job.error && <span className="text-destructive">· {job.error}</span>}
             </div>
             {job.steps.map((s) => (
-              <div key={s.name} className="flex items-center gap-2 text-ink-600">
-                <span className={s.status === "done" ? "text-deal" : s.status === "failed" ? "text-alert" : "text-ink-400"}>
+              <div key={s.name} className="flex items-center gap-2">
+                <span className={s.status === "done" ? "text-deal" : s.status === "failed" ? "text-alert" : "text-muted-foreground"}>
                   {s.status === "done" ? "✔" : s.status === "failed" ? "✘" : "…"}
                 </span>
                 {s.name}
-                {s.detail && <span className="truncate text-ink-500">· {s.detail}</span>}
+                {s.detail && <span className="truncate text-muted-foreground">· {s.detail}</span>}
               </div>
             ))}
             {job.log && (
-              <pre className="max-h-[160px] overflow-auto rounded border border-ink-200 bg-surface p-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-ink-600">
+              <pre className="max-h-40 overflow-auto rounded-md border bg-muted p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">
                 {job.log}
               </pre>
             )}
@@ -779,8 +866,8 @@ export function SiteAdminPanel({ onPublicConfigChange }: { onPublicConfigChange?
         )}
       </Section>
 
-      <p className="px-1 text-[12px] leading-relaxed text-ink-500">
-        <ShieldCheck size={11} className="mr-1 inline" />
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        <ShieldCheck className="size-4" />
         {t("站点设置仅管理员可修改，普通账号不会获得管理权限。")}
       </p>
     </div>

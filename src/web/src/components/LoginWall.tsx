@@ -1,8 +1,15 @@
 import { useState } from "react";
-import { AlertTriangle, Github, KeyRound, Loader2, Lock, LogIn, ShieldCheck, Ticket } from "lucide-react";
+import { AlertTriangle, Github, KeyRound, Lock, LogIn, Radar, ShieldCheck, Ticket } from "lucide-react";
 import type { Bootstrap } from "../lib/session.ts";
 import { t } from "../lib/i18n.ts";
 import { HASH_MESSAGES } from "./AuthModal.tsx";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 /**
  * 登录墙首屏（LOGIN_REQUIRED=1 且未登录）。
@@ -111,191 +118,196 @@ export function LoginWall({
   const showInviteInput = inviteRequired || boot.registrationMode === "invite";
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-canvas px-4 py-10">
-      <div className="panel w-full max-w-[420px] overflow-hidden">
-        <div className="flex items-center gap-2 border-b border-ink-100 px-5 py-3.5">
-          <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-accent-solid" aria-hidden="true" />
-          <h1 className="text-[15px] font-semibold tracking-tight text-ink-950">{t("资源雷达")}</h1>
-          <span className="ml-auto inline-flex items-center gap-1 rounded bg-ink-100 px-1.5 py-0.5 text-[11px] text-ink-600">
-            <Lock size={10} /> {t("需要登录")}
-          </span>
+    <div className="flex min-h-svh flex-col items-center justify-center gap-6 bg-muted p-6 md:p-10">
+      <div className="flex w-full max-w-sm flex-col gap-6">
+        <div className="flex items-center gap-2 self-center font-medium">
+          <div className="flex size-6 items-center justify-center rounded-md bg-primary text-primary-foreground">
+            <Radar className="size-4" />
+          </div>
+          <h1 className="text-sm font-semibold">{t("资源雷达")}</h1>
         </div>
 
-        <div className="space-y-3 px-5 py-5">
-          <p className="text-[13px] leading-relaxed text-ink-700">
-            {t("本站不开放匿名浏览：登录后才能查看福利列表、频道、统计与 RSS 订阅。")}
-          </p>
+        <Card>
+          <CardHeader className="text-center">
+            <CardTitle className="flex items-center justify-center gap-2 text-xl">
+              <Lock className="size-5 text-muted-foreground" /> {t("需要登录")}
+            </CardTitle>
+            <CardDescription>
+              {t("本站不开放匿名浏览：登录后才能查看福利列表、频道、统计与 RSS 订阅。")}
+            </CardDescription>
+          </CardHeader>
 
-          {error && (
-            <div role="alert" className="flex items-start gap-2 rounded-md border border-alert-border bg-alert-subtle px-3 py-2 text-[12px] text-alert">
-              <AlertTriangle size={13} className="mt-0.5 shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
-
-          {boot.loginEnabled && (boot.oauthConfigured || boot.githubConfigured) && (
-            <div role="tablist" aria-label={t("登录方式")} className="flex gap-1 rounded-lg border border-ink-200 bg-surface-hover p-0.5">
-              {(["oauth", "password"] as const).map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === key}
-                  onClick={() => {
-                    setMode(key);
-                    setError(null);
-                  }}
-                  className={
-                    "flex-1 rounded-md px-2 py-1.5 text-[12px] font-medium transition-colors " +
-                    (mode === key ? "bg-surface text-ink-950 shadow-sm" : "text-ink-600 hover:text-ink-900")
-                  }
-                >
-                  {key === "oauth" ? t("OAuth 登录") : t("账号密码")}
-                </button>
-              ))}
-            </div>
-          )}
-          {!boot.loginEnabled ? (
-            <p className="rounded-md border border-ink-200 bg-surface-hover px-3 py-2 text-[12px] text-ink-600">
-              {t("站点当前已关闭登录入口，请联系站长。")}
-            </p>
-          ) : (
-            <>
-              {showInviteInput && mode === "oauth" && (
-                <label className="block">
-                  <span className="text-[12px] font-medium text-ink-700">{t("邀请码")}</span>
-                  <input
-                    value={invite}
-                    onChange={(e) => setInvite(e.target.value.toUpperCase())}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        if (inviteRequired) void submitInvite();
-                        else startLogin();
-                      }
-                    }}
-                    placeholder={inviteRequired ? "FR-XXXX-XXXX" : t("新用户必填，老用户留空")}
-                    maxLength={32}
-                    autoFocus={inviteRequired}
-                    className="mt-1 w-full rounded-lg border border-ink-200 bg-surface px-2.5 py-2 font-mono text-[13px] tracking-wider text-ink-950 outline-none focus:border-accent"
-                  />
-                </label>
+          <CardContent>
+            <FieldGroup className="gap-4">
+              {error && (
+                <Alert variant="destructive">
+                  <AlertTriangle />
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
               )}
 
-              {inviteRequired ? (
-                <button
-                  type="button"
-                  onClick={() => void submitInvite()}
-                  disabled={busy === "invite" || !invite.trim()}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-solid px-3 py-2 text-[13px] font-medium text-on-solid hover:bg-solid-hover disabled:opacity-60"
-                >
-                  {busy === "invite" ? <Loader2 size={14} className="animate-spin" /> : <Ticket size={14} />}
-                  {t("验证并完成注册")}
-                </button>
-              ) : mode === "password" ? (
-                <form
-                  className="space-y-2.5"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void submitPassword();
+              {boot.loginEnabled && (boot.oauthConfigured || boot.githubConfigured) && (
+                <Tabs
+                  value={mode}
+                  onValueChange={(value) => {
+                    if (value !== "oauth" && value !== "password") return;
+                    setMode(value);
+                    setError(null);
                   }}
                 >
-                  <label className="block">
-                    <span className="text-[12px] font-medium text-ink-700">{t("用户名")}</span>
-                    <input
-                      value={username}
-                      onChange={(e) => setUsername(e.target.value)}
-                      autoComplete="username"
-                      maxLength={32}
-                      className="mt-1 w-full rounded-lg border border-ink-200 bg-surface px-2.5 py-2 text-[13px] text-ink-950 outline-none focus:border-accent"
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="text-[12px] font-medium text-ink-700">{t("密码")}</span>
-                    <input
-                      type="password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      autoComplete="current-password"
-                      maxLength={128}
-                      className="mt-1 w-full rounded-lg border border-ink-200 bg-surface px-2.5 py-2 text-[13px] text-ink-950 outline-none focus:border-accent"
-                    />
-                  </label>
-                  <button
-                    type="submit"
-                    disabled={busy !== null || !username.trim() || !password}
-                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-solid px-3 py-2 text-[13px] font-medium text-on-solid hover:bg-solid-hover disabled:opacity-60"
-                  >
-                    {busy === "password" ? <Loader2 size={14} className="animate-spin" /> : <KeyRound size={14} />}
-                    {t("登录")}
-                  </button>
-                </form>
+                  <TabsList aria-label={t("登录方式")} className="w-full">
+                    {(["oauth", "password"] as const).map((key) => (
+                      <TabsTrigger key={key} value={key}>
+                        {key === "oauth" ? t("OAuth 登录") : t("账号密码")}
+                      </TabsTrigger>
+                    ))}
+                  </TabsList>
+                </Tabs>
+              )}
+              {!boot.loginEnabled ? (
+                <Alert>
+                  <AlertDescription>{t("站点当前已关闭登录入口，请联系站长。")}</AlertDescription>
+                </Alert>
               ) : (
                 <>
-                  <button
-                    type="button"
-                    onClick={() => startLogin("linuxdo")}
-                    disabled={!boot.oauthConfigured}
-                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-solid px-3 py-2 text-[13px] font-medium text-on-solid hover:bg-solid-hover disabled:opacity-60"
-                  >
-                    <LogIn size={14} />
-                    {t("跳转 LINUX DO 授权")}
-                  </button>
-                  {boot.githubConfigured && (
-                    <button
-                      type="button"
-                      onClick={() => startLogin("github")}
-                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-ink-200 bg-surface px-3 py-2 text-[13px] font-medium text-ink-800 hover:bg-ink-100"
-                    >
-                      <Github size={14} /> {t("跳转 GitHub 授权")}
-                    </button>
+                  {showInviteInput && mode === "oauth" && (
+                    <Field>
+                      <FieldLabel htmlFor="wall-invite">{t("邀请码")}</FieldLabel>
+                      <Input
+                        id="wall-invite"
+                        value={invite}
+                        onChange={(e) => setInvite(e.target.value.toUpperCase())}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            if (inviteRequired) void submitInvite();
+                            else startLogin();
+                          }
+                        }}
+                        placeholder={inviteRequired ? "FR-XXXX-XXXX" : t("新用户必填，老用户留空")}
+                        maxLength={32}
+                        autoFocus={inviteRequired}
+                        className="font-mono tracking-wider"
+                      />
+                    </Field>
                   )}
-                  {!boot.oauthConfigured && !boot.githubConfigured && (
-                    <p className="text-[12px] text-ink-500">{t("服务端还没有配置登录凭据，请联系站长。")}</p>
+
+                  {inviteRequired ? (
+                    <Button
+                      type="button"
+                      onClick={() => void submitInvite()}
+                      disabled={busy === "invite" || !invite.trim()}
+                      className="w-full"
+                    >
+                      {busy === "invite" ? <Spinner /> : <Ticket />}
+                      {t("验证并完成注册")}
+                    </Button>
+                  ) : mode === "password" ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void submitPassword();
+                      }}
+                    >
+                      <FieldGroup className="gap-4">
+                        <Field>
+                          <FieldLabel htmlFor="wall-username">{t("用户名")}</FieldLabel>
+                          <Input
+                            id="wall-username"
+                            value={username}
+                            onChange={(e) => setUsername(e.target.value)}
+                            autoComplete="username"
+                            maxLength={32}
+                          />
+                        </Field>
+                        <Field>
+                          <FieldLabel htmlFor="wall-password">{t("密码")}</FieldLabel>
+                          <Input
+                            id="wall-password"
+                            type="password"
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            autoComplete="current-password"
+                            maxLength={128}
+                          />
+                        </Field>
+                        <Button
+                          type="submit"
+                          disabled={busy !== null || !username.trim() || !password}
+                          className="w-full"
+                        >
+                          {busy === "password" ? <Spinner /> : <KeyRound />}
+                          {t("登录")}
+                        </Button>
+                      </FieldGroup>
+                    </form>
+                  ) : (
+                    <div className="flex flex-col gap-2">
+                      <Button
+                        type="button"
+                        onClick={() => startLogin("linuxdo")}
+                        disabled={!boot.oauthConfigured}
+                        className="w-full"
+                      >
+                        <LogIn />
+                        {t("跳转 LINUX DO 授权")}
+                      </Button>
+                      {boot.githubConfigured && (
+                        <Button
+                          type="button"
+                          onClick={() => startLogin("github")}
+                          variant="outline"
+                          className="w-full"
+                        >
+                          <Github /> {t("跳转 GitHub 授权")}
+                        </Button>
+                      )}
+                      {!boot.oauthConfigured && !boot.githubConfigured && (
+                        <FieldDescription>{t("服务端还没有配置登录凭据，请联系站长。")}</FieldDescription>
+                      )}
+                    </div>
+                  )}
+
+                  {boot.devMockEnabled && (
+                    <FieldSet className="gap-3 rounded-lg border p-4">
+                      <FieldLegend variant="label" className="mb-0">{t("本地测试账号（仅非生产环境可见）")}</FieldLegend>
+                      <div className="flex gap-2">
+                        {(["alice", "bob"] as const).map((preset) => (
+                          <Button
+                            key={preset}
+                            type="button"
+                            onClick={() => void devLogin(preset)}
+                            disabled={busy !== null}
+                            variant="outline"
+                            size="sm"
+                            className="flex-1"
+                          >
+                            {busy === preset ? <Spinner /> : null}
+                            {t("账号")} {preset === "alice" ? "A" : "B"}
+                          </Button>
+                        ))}
+                      </div>
+                    </FieldSet>
                   )}
                 </>
               )}
 
-              {boot.devMockEnabled && (
-                <div className="rounded-lg border border-ink-200 bg-surface-hover p-3">
-                  <div className="mb-2 text-[12px] font-medium text-ink-700">{t("本地测试账号（仅非生产环境可见）")}</div>
-                  <div className="flex gap-2">
-                    {(["alice", "bob"] as const).map((preset) => (
-                      <button
-                        key={preset}
-                        type="button"
-                        onClick={() => void devLogin(preset)}
-                        disabled={busy !== null}
-                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-ink-200 bg-surface px-3 py-1.5 text-[12px] font-medium text-ink-700 hover:bg-ink-100 disabled:opacity-60"
-                      >
-                        {busy === preset ? <Loader2 size={12} className="animate-spin" /> : null}
-                        {t("账号")} {preset === "alice" ? "A" : "B"}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-
-          <p className="text-[11px] leading-relaxed text-ink-500">
-            {t("站点不开放自助注册：新账号需要邀请码或由站长创建。")}
-          </p>
+              <FieldDescription className="text-center">
+                {t("站点不开放自助注册：新账号需要邀请码或由站长创建。")}
+              </FieldDescription>
+            </FieldGroup>
+          </CardContent>
 
           {/* 站长入口：管理区认的是 ADMIN_TOKEN，不是成员身份；没有这个入口，
               没建成员账号的站长开了登录墙就再也进不去管理区。 */}
           {onAdmin && (
-            <div className="flex items-center justify-between gap-2 border-t border-ink-100 pt-2.5">
-              <span className="text-[11px] text-ink-500">{t("站长？")}</span>
-              <button
-                type="button"
-                onClick={onAdmin}
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-accent hover:underline"
-              >
-                <ShieldCheck size={11} /> {t("管理员登录")}
-              </button>
-            </div>
+            <CardFooter className="justify-between gap-2 border-t">
+              <span className="text-sm text-muted-foreground">{t("站长？")}</span>
+              <Button type="button" onClick={onAdmin} variant="ghost" size="sm">
+                <ShieldCheck /> {t("管理员登录")}
+              </Button>
+            </CardFooter>
           )}
-        </div>
+        </Card>
       </div>
     </div>
   );

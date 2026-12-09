@@ -8,6 +8,8 @@ const root = fileURLToPath(new URL("./src/web", import.meta.url));
 export default defineConfig({
   root,
   plugins: [react(), tailwindcss()],
+  // shadcn/ui 组件按 @/ 引用 src/web/src
+  resolve: { alias: { "@": fileURLToPath(new URL("./src/web/src", import.meta.url)) } },
   server: {
     port: 5173,
     proxy: {

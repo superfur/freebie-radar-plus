@@ -1,4 +1,7 @@
-import { CheckCheck, ChevronDown, MoreHorizontal } from "lucide-react";
+import { ChevronDown, MoreHorizontal } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { FeedViewSwitch, type FeedView } from "./FeedViewSwitch.tsx";
 import { t } from "../lib/i18n.ts";
 
@@ -20,26 +23,36 @@ export function FeedToolbar({ policyLabels, loading, total, view, onView, showSu
   onTogglePersonal: () => void;
 }) {
   const full = policyLabels.length ? policyLabels.map((label) => t(label)).join(" · ") : t("按当前视图浏览");
-  return <div className="feed-toolbar">
-    <details className="feed-rule-note">
-      <summary aria-label={t("查看频道条件")}>
-        <span className="hidden sm:inline">{full}</span>
-        <span className="truncate sm:hidden">{t(policyLabels[0] ?? "按当前视图浏览")}</span>
-        <ChevronDown size={12} aria-hidden="true" />
-      </summary>
-      <p>{full}</p>
-    </details>
+  const hasToggles = canToggleSummary || canPersonalize;
+  return <div className="sticky top-0 z-20 flex items-center gap-3 border-b bg-background px-4 py-2 sm:px-6">
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button type="button" variant="ghost" size="sm" aria-label={t("查看频道条件")} className="min-w-0 shrink justify-start text-muted-foreground">
+          <span className="hidden truncate sm:inline">{full}</span>
+          <span className="truncate sm:hidden">{t(policyLabels[0] ?? "按当前视图浏览")}</span>
+          <ChevronDown aria-hidden="true" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="text-sm">
+        <p>{full}</p>
+      </PopoverContent>
+    </Popover>
     <div className="ml-auto flex shrink-0 items-center gap-2">
-      <span className="text-[12px] whitespace-nowrap text-ink-500" aria-live="polite">{loading ? t("加载中…") : t("共 {count} 条", { count: total })}</span>
+      <span className="text-sm whitespace-nowrap text-muted-foreground tabular-nums" aria-live="polite">{loading ? t("加载中…") : t("共 {count} 条", { count: total })}</span>
       <FeedViewSwitch value={view} onChange={onView} />
-      <details className="feed-more">
-        <summary aria-label={t("更多操作")} title={t("更多操作")}><MoreHorizontal size={16} aria-hidden="true" /></summary>
-        <div className="feed-more-menu">
-          {canToggleSummary && <button type="button" aria-pressed={showSummary} onClick={onToggleSummary}>{t("显示摘要")}</button>}
-          {canPersonalize && <button type="button" aria-pressed={personal} disabled={!personalAvailable} onClick={onTogglePersonal} title={personalAvailable ? t("按你的收藏、点赞与打开记录微调顺序") : t("个性化排序只在「高分」排序下生效，切到「高分」后可开启")}>{t("个性化排序（实验）")}</button>}
-          <button type="button" disabled={!canMarkRead} onClick={onMarkRead}>{t("标已读")}</button>
-        </div>
-      </details>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button type="button" variant="outline" size="icon-sm" aria-label={t("更多操作")} title={t("更多操作")}>
+            <MoreHorizontal aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-56">
+          {canToggleSummary && <DropdownMenuCheckboxItem checked={showSummary} onCheckedChange={() => onToggleSummary()} onSelect={(e) => e.preventDefault()}>{t("显示摘要")}</DropdownMenuCheckboxItem>}
+          {canPersonalize && <DropdownMenuCheckboxItem checked={personal} disabled={!personalAvailable} onCheckedChange={() => onTogglePersonal()} onSelect={(e) => e.preventDefault()} title={personalAvailable ? t("按你的收藏、点赞与打开记录微调顺序") : t("个性化排序只在「高分」排序下生效，切到「高分」后可开启")}>{t("个性化排序（实验）")}</DropdownMenuCheckboxItem>}
+          {hasToggles && <DropdownMenuSeparator />}
+          <DropdownMenuItem disabled={!canMarkRead} onSelect={onMarkRead}>{t("标已读")}</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   </div>;
 }

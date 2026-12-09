@@ -1,5 +1,7 @@
 import { t } from "../lib/i18n.ts";
 import type { WorkspaceScope } from "../lib/navigation.ts";
+import { Button } from "@/components/ui/button";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 export function WorkspaceScopeBar({ scope, subject, canSwitch = false, siteAllowed = false, onChange, onOpenProfile }: {
   scope: WorkspaceScope;
@@ -15,17 +17,28 @@ export function WorkspaceScopeBar({ scope, subject, canSwitch = false, siteAllow
     admin: t("此页面为站点级配置，仅管理员可修改。"),
   };
   return (
-    <section className="workspace-scope" aria-label={t("设置作用范围")}>
-      <div className="min-w-0">
-        <p className="text-[13px] font-medium text-ink-900">{scope === "personal" ? t("仅当前账号") : t("作用全站")}</p>
-        <p className="mt-1 text-[12px] leading-relaxed text-ink-500">{descriptions[subject]}</p>
+    <section
+      className="flex flex-col gap-3 rounded-lg border bg-card p-4 text-card-foreground sm:flex-row sm:items-center sm:justify-between"
+      aria-label={t("设置作用范围")}
+    >
+      <div className="flex min-w-0 flex-col gap-1">
+        <p className="text-sm font-medium">{scope === "personal" ? t("仅当前账号") : t("作用全站")}</p>
+        <p className="text-sm text-muted-foreground">{descriptions[subject]}</p>
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-2">
-        {subject === "push" && scope === "personal" && onOpenProfile && <button type="button" className="scope-link" onClick={onOpenProfile}>{t("配置通知渠道")}</button>}
-        {canSwitch && <div role="group" aria-label={t("切换设置范围")} className="scope-switch" title={t("切换范围会清空未保存输入，已保存设置不变")}>
-          <button type="button" aria-pressed={scope === "personal"} onClick={() => onChange("personal")}>{t("我的账号")}</button>
-          <button type="button" aria-pressed={scope === "site"} disabled={!siteAllowed} onClick={() => onChange("site")}>{t("全站设置")}</button>
-        </div>}
+        {subject === "push" && scope === "personal" && onOpenProfile && <Button type="button" variant="link" size="sm" onClick={onOpenProfile}>{t("配置通知渠道")}</Button>}
+        {canSwitch && <ToggleGroup
+          type="single"
+          variant="outline"
+          size="sm"
+          value={scope}
+          onValueChange={(v) => { if (v === "personal" || v === "site") onChange(v); }}
+          aria-label={t("切换设置范围")}
+          title={t("切换范围会清空未保存输入，已保存设置不变")}
+        >
+          <ToggleGroupItem value="personal">{t("我的账号")}</ToggleGroupItem>
+          <ToggleGroupItem value="site" disabled={!siteAllowed}>{t("全站设置")}</ToggleGroupItem>
+        </ToggleGroup>}
       </div>
     </section>
   );

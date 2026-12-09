@@ -14,7 +14,9 @@
     "skipLibCheck": true,
     "esModuleInterop": true,
     "noEmit": true,
-    "types": ["node"]
+    "types": ["node"],
+    "baseUrl": ".",
+    "paths": { "@/*": ["./src/web/src/*"] }
   },
   "include": ["src", "tests", "vite.config.ts"]
 }

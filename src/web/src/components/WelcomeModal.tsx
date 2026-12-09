@@ -1,7 +1,8 @@
-import { Dialog } from "./Dialog.tsx";
 import { BookOpen, Globe2, Send, ShieldCheck, X } from "lucide-react";
 import type { Bootstrap } from "../lib/session.ts";
 import { t } from "../lib/i18n.ts";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 /**
  * 完整站点说明由用户主动打开，首次入站使用不阻断浏览的公告。
@@ -37,60 +38,52 @@ export function WelcomeModal({
   ].filter(Boolean) as { icon: typeof ShieldCheck; title: string; body: string }[];
 
   return (
-    <Dialog label={t(ob.title)} onClose={onClose}>
-      <div className="sheet-enter panel w-full max-w-[520px] overflow-hidden">
-        <div className="flex items-start justify-between gap-3 border-b border-ink-100 px-5 py-3.5">
-          <div className="flex items-center gap-2">
-            <BookOpen size={15} className="text-accent" />
-            <h2 className="text-[17px] font-semibold text-ink-950">{t(ob.title)}</h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded p-1 text-ink-400 hover:bg-ink-100 hover:text-ink-900"
-            title={t("关闭")}
-          >
-            <X size={14} />
-          </button>
-        </div>
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent showCloseButton={false} aria-describedby={undefined} className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          onClick={onClose}
+          className="absolute top-3 right-3"
+          title={t("关闭")}
+        >
+          <X />
+        </Button>
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 pr-8">
+            <BookOpen className="text-primary" />
+            {t(ob.title)}
+          </DialogTitle>
+        </DialogHeader>
 
-        <div className="max-h-[62vh] space-y-3 overflow-auto px-5 py-4">
-          <p className="text-[13px] leading-relaxed whitespace-pre-wrap text-ink-700">{t(ob.content)}</p>
+        <p className="text-sm whitespace-pre-wrap text-muted-foreground">{t(ob.content)}</p>
 
-          {ob.showGuideCards && (
-            <div className="space-y-2 pt-1">
-              {cards.map((c) => (
-                <div key={c.title} className="flex items-start gap-2.5 border-t border-ink-100 py-3">
-                  <c.icon size={14} className="mt-0.5 shrink-0 text-accent" />
-                  <div>
-                    <div className="text-[12px] font-medium text-ink-900">{c.title}</div>
-                    <div className="mt-0.5 text-[12px] leading-relaxed text-ink-500">{c.body}</div>
-                  </div>
+        {ob.showGuideCards && (
+          <div className="divide-y rounded-lg border">
+            {cards.map((c) => (
+              <div key={c.title} className="flex items-start gap-3 p-4">
+                <c.icon className="mt-0.5 size-4 shrink-0 text-primary" />
+                <div className="flex flex-col gap-1">
+                  <div className="text-sm font-medium">{c.title}</div>
+                  <div className="text-sm text-muted-foreground">{c.body}</div>
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
+              </div>
+            ))}
+          </div>
+        )}
 
-        <div className="flex items-center justify-end gap-2 border-t border-ink-100 px-5 py-3">
+        <DialogFooter>
           {boot.loginEnabled && !boot.user && (
-            <button
-              type="button"
-              onClick={onLogin}
-              className="rounded-lg border border-ink-200 bg-surface px-3 py-1.5 text-[12px] font-medium text-ink-700 hover:bg-ink-100"
-            >
+            <Button type="button" variant="outline" onClick={onLogin}>
               {t("先登录")}
-            </button>
+            </Button>
           )}
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg bg-solid px-3.5 py-1.5 text-[12px] font-medium text-on-solid hover:bg-solid-hover"
-          >
+          <Button type="button" onClick={onClose}>
             {t("开始使用")}
-          </button>
-        </div>
-      </div>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
     </Dialog>
   );
 }

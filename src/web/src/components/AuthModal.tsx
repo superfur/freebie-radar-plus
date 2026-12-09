@@ -1,8 +1,14 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, Github, KeyRound, Loader2, LogIn, Ticket, X } from "lucide-react";
+import { AlertTriangle, Github, KeyRound, LogIn, Ticket, X } from "lucide-react";
 import type { Bootstrap } from "../lib/session.ts";
 import { t } from "../lib/i18n.ts";
-import { Dialog } from "./Dialog.tsx";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Field, FieldDescription, FieldGroup, FieldLabel, FieldSet, FieldLegend } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 export const HASH_MESSAGES: Record<string, string> = {
   "login-disabled": t("站点当前已关闭登录"),
@@ -125,42 +131,43 @@ export function AuthModal({
   };
 
   return (
-    <Dialog label={inviteMode ? t("输入邀请码完成注册") : t("登录资源雷达")} onClose={onClose} className="max-w-[420px]">
-      <div className="sheet-enter panel w-full max-w-[420px] overflow-hidden">
-        <div className="flex items-start justify-between gap-3 border-b border-ink-100 px-5 py-3.5">
-          <div>
-            <h2 className="text-[17px] font-semibold text-ink-950">
-              {inviteMode ? t("输入邀请码完成注册") : t("登录资源雷达")}
-            </h2>
-            <p className="mt-0.5 text-[12px] text-ink-500">
-              {inviteMode
-                ? t("你的登录身份已验证，再填一枚邀请码即可开通账号")
-                : t("登录后可跨设备同步收藏与屏蔽，并绑定自己的 Telegram Bot")}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded p-1 text-ink-400 hover:bg-ink-100 hover:text-ink-900"
-            title={t("关闭")}
-          >
-            <X size={14} />
-          </button>
-        </div>
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent showCloseButton={false} className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          onClick={onClose}
+          className="absolute top-3 right-3"
+          title={t("关闭")}
+        >
+          <X />
+        </Button>
+        <DialogHeader className="pr-8">
+          <DialogTitle>
+            {inviteMode ? t("输入邀请码完成注册") : t("登录资源雷达")}
+          </DialogTitle>
+          <DialogDescription>
+            {inviteMode
+              ? t("你的登录身份已验证，再填一枚邀请码即可开通账号")
+              : t("登录后可跨设备同步收藏与屏蔽，并绑定自己的 Telegram Bot")}
+          </DialogDescription>
+        </DialogHeader>
 
-        <div className="space-y-3 px-5 py-4">
+        <div className="flex min-w-0 flex-col gap-4">
           {error && (
-            <div role="alert" className="flex items-start gap-2 rounded-md border border-alert-border bg-alert-subtle px-3 py-2 text-[12px] text-alert">
-              <AlertTriangle size={13} className="mt-0.5 shrink-0" />
-              <span>{error}</span>
-            </div>
+            <Alert variant="destructive">
+              <AlertTriangle />
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
           )}
 
           {inviteMode ? (
-            <>
-              <label className="block">
-                <span className="text-[12px] font-medium text-ink-700">{t("邀请码")}</span>
-                <input
+            <FieldGroup className="gap-4">
+              <Field>
+                <FieldLabel htmlFor="auth-invite">{t("邀请码")}</FieldLabel>
+                <Input
+                  id="auth-invite"
                   value={invite}
                   onChange={(e) => setInvite(e.target.value.toUpperCase())}
                   onKeyDown={(e) => {
@@ -169,159 +176,162 @@ export function AuthModal({
                   placeholder="FR-XXXX-XXXX"
                   maxLength={32}
                   autoFocus
-                  className="mt-1 w-full rounded-lg border border-ink-200 bg-surface px-2.5 py-2 font-mono text-[13px] tracking-wider text-ink-950 outline-none focus:border-accent"
+                  className="font-mono tracking-wider"
                 />
-              </label>
-              <button
+              </Field>
+              <Button
                 type="button"
                 onClick={() => void submitInvite()}
                 disabled={busy === "invite" || !invite.trim()}
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-solid px-3 py-2 text-[13px] font-medium text-on-solid hover:bg-solid-hover disabled:opacity-60"
+                className="w-full"
               >
-                {busy === "invite" ? <Loader2 size={14} className="animate-spin" /> : <Ticket size={14} />}
+                {busy === "invite" ? <Spinner /> : <Ticket />}
                 {t("验证并完成注册")}
-              </button>
-              <p className="text-[11px] leading-relaxed text-ink-500">
+              </Button>
+              <FieldDescription>
                 {t("凭证 10 分钟内有效。过期了就关掉这个窗口重新点「LINUX DO 登录」。")}
-              </p>
-            </>
+              </FieldDescription>
+            </FieldGroup>
           ) : (
             <>
               {/* 两种登录方式并列：OAuth 与本地账号密码（账号只能由站长创建） */}
               {boot.loginEnabled && (
-                <div role="tablist" aria-label={t("登录方式")} className="flex gap-1 rounded-lg border border-ink-200 bg-surface-hover p-0.5">
-                  {(["oauth", "password"] as const).map((key) => (
-                    <button
-                      key={key}
-                      type="button"
-                      role="tab"
-                      aria-selected={mode === key}
-                      onClick={() => {
-                        setMode(key);
-                        setError(null);
-                      }}
-                      className={
-                        "flex-1 rounded-md px-2 py-1.5 text-[12px] font-medium transition-colors " +
-                        (mode === key ? "bg-surface text-ink-950 shadow-sm" : "text-ink-600 hover:text-ink-900")
-                      }
-                    >
-                      {key === "oauth" ? t("OAuth 登录") : t("账号密码")}
-                    </button>
-                  ))}
-                </div>
+                <Tabs
+                  value={mode}
+                  onValueChange={(value) => {
+                    if (value !== "oauth" && value !== "password") return;
+                    setMode(value);
+                    setError(null);
+                  }}
+                >
+                  <TabsList aria-label={t("登录方式")} className="w-full">
+                    {(["oauth", "password"] as const).map((key) => (
+                      <TabsTrigger key={key} value={key}>
+                        {key === "oauth" ? t("OAuth 登录") : t("账号密码")}
+                      </TabsTrigger>
+                    ))}
+                  </TabsList>
+                </Tabs>
               )}
 
               {boot.loginEnabled && mode === "password" ? (
                 <form
-                  className="space-y-2.5"
                   onSubmit={(e) => {
                     e.preventDefault();
                     void submitPassword();
                   }}
                 >
-                  <label className="block">
-                    <span className="text-[12px] font-medium text-ink-700">{t("用户名")}</span>
-                    <input
-                      value={username}
-                      onChange={(e) => setUsername(e.target.value)}
-                      autoComplete="username"
-                      autoFocus
-                      maxLength={32}
-                      className="mt-1 w-full rounded-lg border border-ink-200 bg-surface px-2.5 py-2 text-[13px] text-ink-950 outline-none focus:border-accent"
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="text-[12px] font-medium text-ink-700">{t("密码")}</span>
-                    <input
-                      type="password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      autoComplete="current-password"
-                      maxLength={128}
-                      className="mt-1 w-full rounded-lg border border-ink-200 bg-surface px-2.5 py-2 text-[13px] text-ink-950 outline-none focus:border-accent"
-                    />
-                  </label>
-                  <button
-                    type="submit"
-                    disabled={busy !== null || !username.trim() || !password}
-                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-solid px-3 py-2 text-[13px] font-medium text-on-solid hover:bg-solid-hover disabled:opacity-60"
-                  >
-                    {busy === "password" ? <Loader2 size={14} className="animate-spin" /> : <KeyRound size={14} />}
-                    {t("登录")}
-                  </button>
-                  <p className="text-[11px] leading-relaxed text-ink-500">{t("本地账号由站长创建，本站不开放自助注册。")}</p>
+                  <FieldGroup className="gap-4">
+                    <Field>
+                      <FieldLabel htmlFor="auth-username">{t("用户名")}</FieldLabel>
+                      <Input
+                        id="auth-username"
+                        value={username}
+                        onChange={(e) => setUsername(e.target.value)}
+                        autoComplete="username"
+                        autoFocus
+                        maxLength={32}
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="auth-password">{t("密码")}</FieldLabel>
+                      <Input
+                        id="auth-password"
+                        type="password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        autoComplete="current-password"
+                        maxLength={128}
+                      />
+                    </Field>
+                    <Button
+                      type="submit"
+                      disabled={busy !== null || !username.trim() || !password}
+                      className="w-full"
+                    >
+                      {busy === "password" ? <Spinner /> : <KeyRound />}
+                      {t("登录")}
+                    </Button>
+                    <FieldDescription>{t("本地账号由站长创建，本站不开放自助注册。")}</FieldDescription>
+                  </FieldGroup>
                 </form>
               ) : boot.loginEnabled ? (
-                <>
+                <FieldGroup className="gap-4">
                   {/* 只有邀请码注册时才显示补码输入；开放注册下这里是空噪声 */}
                   {boot.registrationMode === "invite" && (
-                    <label className="block">
-                      <span className="text-[12px] font-medium text-ink-700">{t("邀请码")}</span>
-                      <input
+                    <Field>
+                      <FieldLabel htmlFor="auth-invite">{t("邀请码")}</FieldLabel>
+                      <Input
+                        id="auth-invite"
                         value={invite}
                         onChange={(e) => setInvite(e.target.value.toUpperCase())}
                         placeholder={t("新用户必填，老用户留空")}
                         maxLength={32}
-                        className="mt-1 w-full rounded-lg border border-ink-200 bg-surface px-2.5 py-2 font-mono text-[13px] tracking-wider text-ink-950 outline-none focus:border-accent"
+                        className="font-mono tracking-wider"
                       />
-                    </label>
+                    </Field>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => startLogin(invite)}
-                    disabled={!boot.oauthConfigured}
-                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-solid px-3 py-2 text-[13px] font-medium text-on-solid hover:bg-solid-hover disabled:opacity-60"
-                  >
-                    <LogIn size={14} />
-                    {t("跳转 LINUX DO 授权")}
-                  </button>
-                  {boot.githubConfigured && (
-                    <button
+                  <div className="flex flex-col gap-2">
+                    <Button
                       type="button"
-                      onClick={() => startLogin(invite, "github")}
-                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-ink-200 bg-surface px-3 py-2 text-[13px] font-medium text-ink-800 hover:bg-ink-100"
+                      onClick={() => startLogin(invite)}
+                      disabled={!boot.oauthConfigured}
+                      className="w-full"
                     >
-                      <Github size={14} /> {t("跳转 GitHub 授权")}
-                    </button>
-                  )}
+                      <LogIn />
+                      {t("跳转 LINUX DO 授权")}
+                    </Button>
+                    {boot.githubConfigured && (
+                      <Button
+                        type="button"
+                        onClick={() => startLogin(invite, "github")}
+                        variant="outline"
+                        className="w-full"
+                      >
+                        <Github /> {t("跳转 GitHub 授权")}
+                      </Button>
+                    )}
+                  </div>
                   {!boot.oauthConfigured && (
-                    <p className="text-[12px] text-ink-500">
+                    <FieldDescription>
                       {t("服务端还没有配置 LINUXDO_CLIENT_ID / SECRET，先按下方的本地测试账号体验。")}
-                    </p>
+                    </FieldDescription>
                   )}
-                </>
+                </FieldGroup>
               ) : (
-                <p className="rounded-md border border-ink-200 bg-surface-hover px-3 py-2 text-[12px] text-ink-600">
-                  {t("站点当前已关闭登录入口。已有登录态不受影响。")}
-                </p>
+                <Alert>
+                  <AlertDescription>{t("站点当前已关闭登录入口。已有登录态不受影响。")}</AlertDescription>
+                </Alert>
               )}
 
               {boot.devMockEnabled && (
-                <div className="rounded-lg border border-ink-200 bg-surface-hover p-3">
-                  <div className="mb-2 text-[12px] font-medium text-ink-700">{t("本地测试账号（仅非生产环境可见）")}</div>
+                <FieldSet className="gap-3 rounded-lg border p-4">
+                  <FieldLegend variant="label" className="mb-0">{t("本地测试账号（仅非生产环境可见）")}</FieldLegend>
                   <div className="flex gap-2">
                     {(["alice", "bob"] as const).map((preset) => (
-                      <button
+                      <Button
                         key={preset}
                         type="button"
                         onClick={() => void devLogin(preset)}
                         disabled={busy !== null}
-                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-ink-200 bg-surface px-3 py-1.5 text-[12px] font-medium text-ink-700 hover:bg-ink-100 disabled:opacity-60"
+                        variant="outline"
+                        size="sm"
+                        className="flex-1"
                       >
-                        {busy === preset ? <Loader2 size={12} className="animate-spin" /> : null}
+                        {busy === preset ? <Spinner /> : null}
                         {t("账号")} {preset === "alice" ? "A" : "B"}
-                      </button>
+                      </Button>
                     ))}
                   </div>
-                  <p className="mt-2 text-[11px] leading-relaxed text-ink-500">
+                  <FieldDescription>
                     {t("用来验证「A 关掉的条目不会影响 B」，以及两个账号各自推送到自己的 Bot。")}
-                  </p>
-                </div>
+                  </FieldDescription>
+                </FieldSet>
               )}
             </>
           )}
         </div>
-      </div>
+      </DialogContent>
     </Dialog>
   );
 }

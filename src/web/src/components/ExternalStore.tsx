@@ -1,5 +1,10 @@
 import { useEffect, useState } from "react";
-import { Check, Copy, Download, Loader2, Plug, RefreshCw, Terminal } from "lucide-react";
+import { Check, Copy, Download, Plug, RefreshCw, Terminal } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Spinner } from "@/components/ui/spinner";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { t } from "../lib/i18n.ts";
 
 type CatalogEntry = {
@@ -104,116 +109,124 @@ export function ExternalStore({ onInstalled }: { onInstalled: () => void }) {
   const shown = (entries ?? []).filter((e) => category === "all" || e.category === category);
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-        {categories.map((c) => (
-          <button
-            key={c}
-            type="button"
-            onClick={() => setCategory(c)}
-            className={
-              "rounded-full border px-2 py-0.5 transition-colors " +
-              (category === c ? "border-accent bg-accent/10 text-accent" : "border-ink-200 text-ink-500 hover:border-accent")
-            }
-          >
-            {c === "all" ? t("全部") : t(CATEGORY_LABEL[c] ?? c)}
-          </button>
-        ))}
-        <button
-          type="button"
-          onClick={() => void load()}
-          className="ml-auto inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-ink-500 hover:text-accent"
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <ToggleGroup
+          type="single"
+          variant="outline"
+          size="sm"
+          spacing={2}
+          value={category}
+          onValueChange={(v) => { if (v) setCategory(v); }}
+          className="flex-wrap"
         >
-          <RefreshCw size={11} />
+          {categories.map((c) => (
+            <ToggleGroupItem key={c} value={c}>
+              {c === "all" ? t("全部") : t(CATEGORY_LABEL[c] ?? c)}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => void load()}
+          className="ml-auto"
+        >
+          <RefreshCw />
           {t("刷新")}
-        </button>
+        </Button>
       </div>
 
-      {error ? <p className="text-[11px] text-red-600">{error}</p> : null}
+      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
 
       {entries === null ? (
-        <p className="py-6 text-center text-[11px] text-ink-400">{t("加载中…")}</p>
+        <p className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground"><Spinner />{t("加载中…")}</p>
       ) : (
-        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {shown.map((entry) => {
             const noteText = note[entry.id];
             return (
-              <div key={entry.id} className="flex flex-col rounded-md border border-ink-200 bg-surface p-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="truncate text-[12px] font-medium text-ink-950">{entry.name}</span>
-                      {entry.installed ? (
-                        <Check size={12} className={entry.enabled ? "shrink-0 text-emerald-600" : "shrink-0 text-ink-300"} />
-                      ) : null}
-                    </div>
-                    <span className="mt-0.5 inline-block rounded bg-ink-100 px-1 py-px text-[10px] text-ink-500">
-                      {t(CATEGORY_LABEL[entry.category] ?? entry.category)}
-                    </span>
-                  </div>
+              <Card key={entry.id} className="gap-4 py-4">
+                <CardHeader className="px-4">
+                  <CardTitle className="flex min-w-0 items-center gap-2">
+                    <span className="truncate">{entry.name}</span>
+                    {entry.installed ? (
+                      <Check className={"size-4 shrink-0 " + (entry.enabled ? "text-deal" : "text-muted-foreground")} />
+                    ) : null}
+                  </CardTitle>
+                  <CardDescription>
+                    <Badge variant="secondary">{t(CATEGORY_LABEL[entry.category] ?? entry.category)}</Badge>
+                  </CardDescription>
                   {entry.installed ? (
-                    <span className="shrink-0 text-[10px] text-ink-400">{entry.enabled ? t("已启用") : t("已停用")}</span>
+                    <CardAction>
+                      <Badge variant={entry.enabled ? "deal" : "outline"}>{entry.enabled ? t("已启用") : t("已停用")}</Badge>
+                    </CardAction>
                   ) : null}
-                </div>
+                </CardHeader>
 
-                <p className="mt-1.5 flex-1 text-[11px] leading-[1.6] text-ink-500">{entry.description}</p>
+                <CardContent className="flex flex-1 flex-col gap-3 px-4">
+                  <p className="flex-1 text-sm text-muted-foreground">{entry.description}</p>
 
-                {entry.selfHosted ? (
-                  <div className="mt-2 space-y-1">
-                    <button
-                      type="button"
-                      onClick={() => void copyCommand(entry)}
-                      className="inline-flex w-full items-center gap-1 rounded border border-ink-200 bg-canvas px-1.5 py-1 text-left font-mono text-[10px] text-ink-500 hover:border-accent hover:text-accent"
-                      title={entry.selfHosted.command}
-                    >
-                      <Terminal size={10} className="shrink-0" />
-                      <span className="min-w-0 flex-1 truncate">{copied === entry.id ? t("已复制部署命令") : entry.selfHosted.command}</span>
-                      <Copy size={10} className="shrink-0" />
-                    </button>
-                    <a
-                      href={entry.selfHosted.docs}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-[10px] text-ink-400 underline-offset-2 hover:text-accent hover:underline"
-                    >
-                      {t("部署文档")}
-                    </a>
-                  </div>
-                ) : null}
+                  {entry.selfHosted ? (
+                    <div className="flex flex-col gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void copyCommand(entry)}
+                        className="flex w-full items-center gap-2 rounded-md bg-muted px-3 py-2 text-left font-mono text-xs text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                        title={entry.selfHosted.command}
+                      >
+                        <Terminal className="size-3.5 shrink-0" />
+                        <span className="min-w-0 flex-1 truncate">{copied === entry.id ? t("已复制部署命令") : entry.selfHosted.command}</span>
+                        <Copy className="size-3.5 shrink-0" />
+                      </button>
+                      <a
+                        href={entry.selfHosted.docs}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-fit text-xs text-muted-foreground underline-offset-4 hover:text-primary hover:underline"
+                      >
+                        {t("部署文档")}
+                      </a>
+                    </div>
+                  ) : null}
 
-                <div className="mt-2 flex items-center gap-1.5">
+                  {noteText ? <p className="text-xs text-muted-foreground">{noteText}</p> : null}
+                </CardContent>
+
+                <CardFooter className="gap-2 px-4">
                   {entry.installed ? (
                     <>
-                      <span className="text-[11px] text-ink-400">
+                      <span className="text-sm text-muted-foreground">
                         {entry.needsSetup ? t("待填实例地址") : t("已安装")}
                       </span>
                       {entry.needsSetup ? null : (
-                        <button
+                        <Button
                           type="button"
+                          variant="outline"
+                          size="sm"
                           disabled={testing === entry.id}
                           onClick={() => void test(entry)}
-                          className="ml-auto inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-ink-500 hover:text-accent disabled:opacity-50"
+                          className="ml-auto"
                         >
-                          {testing === entry.id ? <Loader2 size={11} className="animate-spin" /> : <Plug size={11} />}
+                          {testing === entry.id ? <Spinner /> : <Plug />}
                           {t("检测")}
-                        </button>
+                        </Button>
                       )}
                     </>
                   ) : (
-                    <button
+                    <Button
                       type="button"
+                      size="sm"
                       disabled={busy === entry.id}
                       onClick={() => void install(entry)}
-                      className="inline-flex items-center gap-1 rounded-md border border-accent bg-accent/10 px-2 py-1 text-[11px] font-medium text-accent transition-opacity hover:opacity-90 disabled:opacity-50"
                     >
-                      {busy === entry.id ? <Loader2 size={11} className="animate-spin" /> : <Download size={11} />}
+                      {busy === entry.id ? <Spinner /> : <Download />}
                       {t("安装")}
-                    </button>
+                    </Button>
                   )}
-                </div>
-
-                {noteText ? <p className="mt-1 text-[10px] leading-4 text-ink-500">{noteText}</p> : null}
-              </div>
+                </CardFooter>
+              </Card>
             );
           })}
         </div>

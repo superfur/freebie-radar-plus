@@ -1,4 +1,5 @@
 import { AlignJustify, LayoutGrid } from "lucide-react";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { t } from "../lib/i18n.ts";
 
 export type FeedView = "compact" | "grid2" | "grid3";
@@ -9,11 +10,12 @@ const VIEWS = [
 ];
 
 export function FeedViewSwitch({ value, onChange }: { value: FeedView; onChange: (value: FeedView) => void }) {
-  return <div className="feed-view-switch" role="group" aria-label={t("资源视图")}>
-    {VIEWS.map((view) => <button key={view.value} type="button" data-view={view.value} aria-label={t(view.label)} aria-pressed={value === view.value}
-      onClick={() => onChange(view.value)} title={t(view.label)}>
-      <view.icon size={13} />
+  return <ToggleGroup type="single" variant="outline" size="sm" value={value} onValueChange={(next) => { if (next) onChange(next as FeedView); }}
+    aria-label={t("资源视图")}>
+    {VIEWS.map((view) => <ToggleGroupItem key={view.value} value={view.value} data-view={view.value} aria-label={t(view.label)} title={t(view.label)}
+      className={view.value === "grid3" ? "max-md:hidden" : undefined}>
+      <view.icon />
       {view.value === "grid2" ? <><span className="md:hidden">{t("卡片")}</span><span className="hidden md:inline">{t(view.text)}</span></> : <span>{t(view.text)}</span>}
-    </button>)}
-  </div>;
+    </ToggleGroupItem>)}
+  </ToggleGroup>;
 }

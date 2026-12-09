@@ -3,17 +3,25 @@ import { Check, Copy, Globe2, Lock, X } from "lucide-react";
 import type { Bootstrap } from "../lib/session.ts";
 import { t } from "../lib/i18n.ts";
 import { visibleChannels, type ChannelConfig } from "../lib/sources.ts";
-import { Dialog } from "./Dialog.tsx";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { FieldSeparator } from "@/components/ui/field";
 
 function CopyRow({ label, hint, url }: { label: string; hint: string; url: string }) {
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
   return (
-    <div className="rounded-lg border border-ink-200 bg-surface-hover p-3">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[12px] font-medium text-ink-900">{label}</span>
-        <button
+    <div className="flex flex-col gap-2 rounded-lg border p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-1">
+          <span className="text-sm font-medium">{label}</span>
+          <p className="text-sm text-muted-foreground">{hint}</p>
+        </div>
+        <Button
           type="button"
+          variant="outline"
+          size="sm"
           onClick={async () => {
             setCopied(false); setCopyError(false);
             try {
@@ -24,17 +32,15 @@ function CopyRow({ label, hint, url }: { label: string; hint: string; url: strin
               setCopyError(true);
             }
           }}
-          className="inline-flex items-center gap-1 rounded-md border border-ink-200 bg-surface px-2 py-1 text-[12px] font-medium text-ink-700 hover:bg-ink-100"
         >
-          {copied ? <Check size={12} className="text-deal" /> : <Copy size={12} />}
+          {copied ? <Check className="text-deal" /> : <Copy />}
           {copied ? t("已复制") : t("复制")}
-        </button>
+        </Button>
       </div>
-      <p className="mt-1 text-[11px] leading-relaxed text-ink-500">{hint}</p>
-      <code className="mt-1.5 block overflow-x-auto rounded border border-ink-200 bg-surface px-2 py-1.5 font-mono text-[11px] whitespace-nowrap text-ink-700">
+      <code className="block overflow-x-auto rounded-md bg-muted px-3 py-2 font-mono text-xs whitespace-nowrap">
         {url}
       </code>
-      {copyError && <p role="alert" className="mt-2 text-[12px] text-alert">{t("无法自动复制，请选择上方地址手动复制。")}</p>}
+      {copyError && <p role="alert" className="text-sm text-destructive">{t("无法自动复制，请选择上方地址手动复制。")}</p>}
     </div>
   );
 }
@@ -62,27 +68,27 @@ export function RssModal({
   const featured = visibleChannels(channels)[0];
 
   return (
-    <Dialog label={t("RSS 订阅")} onClose={onClose}>
-      <div className="sheet-enter panel w-full max-w-[520px] overflow-hidden">
-        <div className="flex items-start justify-between gap-3 border-b border-ink-100 px-5 py-3.5">
-          <div className="flex items-center gap-2">
-            <Globe2 size={15} className="text-accent" />
-            <div>
-              <h2 className="text-[17px] font-semibold text-ink-950">{t("RSS 订阅")}</h2>
-              <p className="mt-0.5 text-[12px] text-ink-500">{t("丢进任意阅读器即可，公开源不需要登录")}</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded p-1 text-ink-400 hover:bg-ink-100 hover:text-ink-900"
-            title={t("关闭")}
-          >
-            <X size={14} />
-          </button>
-        </div>
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent showCloseButton={false} className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          onClick={onClose}
+          className="absolute top-3 right-3"
+          title={t("关闭")}
+        >
+          <X />
+        </Button>
+        <DialogHeader className="pr-8">
+          <DialogTitle className="flex items-center gap-2">
+            <Globe2 className="size-4 text-primary" />
+            {t("RSS 订阅")}
+          </DialogTitle>
+          <DialogDescription>{t("丢进任意阅读器即可，公开源不需要登录")}</DialogDescription>
+        </DialogHeader>
 
-        <div className="max-h-[62vh] space-y-2.5 overflow-auto px-5 py-4">
+        <div className="flex min-w-0 flex-col gap-3">
           <CopyRow
             label={t("公开订阅（按当前筛选）")}
             hint={t("套用全站屏蔽词与跨源去重，任何人都能订阅")}
@@ -98,7 +104,7 @@ export function RssModal({
 
           {user ? (
             <>
-              <div className="pt-1 text-[12px] font-medium text-ink-500">{t("我的专属订阅")}</div>
+              <FieldSeparator className="my-1">{t("我的专属订阅")}</FieldSeparator>
               <CopyRow
                 label={t("个人订阅（常规）")}
                 hint={t("自动排除你点过「不想看」的条目，并套用你的个人屏蔽词")}
@@ -114,18 +120,18 @@ export function RssModal({
                 hint={t("只输出命中你关注关键词的条目")}
                 url={origin + "/rss/u/" + user.rssToken + ".xml?mode=subs"}
               />
-              <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-ink-500">
-                <Lock size={11} className="mt-0.5 shrink-0" />
+              <p className="flex items-start gap-2 text-xs text-muted-foreground">
+                <Lock className="mt-0.5 size-3 shrink-0" />
                 {t("这条链接本身就是凭据，别贴到公开场合；泄露后请在「账号与通知」重置 Token。")}
               </p>
             </>
           ) : (
-            <p className="rounded-md border border-ink-200 bg-surface-hover px-3 py-2 text-[12px] leading-relaxed text-ink-600">
-              {t("登录后还能拿到带个人屏蔽规则的专属订阅地址。")}
-            </p>
+            <Alert role="note">
+              <AlertDescription>{t("登录后还能拿到带个人屏蔽规则的专属订阅地址。")}</AlertDescription>
+            </Alert>
           )}
         </div>
-      </div>
+      </DialogContent>
     </Dialog>
   );
 }

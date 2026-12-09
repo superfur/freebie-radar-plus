@@ -1,8 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Check, ChevronDown, LayoutGrid, Loader2, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
+import { AlertCircle, ArrowDown, ArrowUp, ChevronDown, LayoutGrid, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
 import { CATEGORY_GROUPS, CATEGORY_LABEL, KIND_LABEL, channelEditingAllowed, channelQueryDefaults, type ChannelConfig, type ChannelLoadStatus } from "../lib/sources.ts";
 import { feedPolicyLabels } from "../lib/feedQuery.ts";
 import { t } from "../lib/i18n.ts";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
+import { Switch } from "@/components/ui/switch";
+import { Toggle } from "@/components/ui/toggle";
 
 const MAX_CHANNELS = 12;
 
@@ -243,261 +252,257 @@ export function ChannelsPanel({
   // 这里如果放行编辑，保存就会拿首屏那份出厂频道把服务端配置整份覆盖掉。
   if (!canEdit) {
     return (
-      <section className="panel space-y-3 p-5">
-        <div className="flex items-center gap-2 text-[14px] font-semibold text-ink-950">
-          <LayoutGrid size={14} className="text-accent" />
-          {t("内容频道")}
-        </div>
-        {status === "error" ? (
-          <div role="alert" className="flex flex-wrap items-center gap-2 text-[12px] text-alert">
-            <span>{t("频道配置加载失败，请重试")}</span>
-            <button
-              type="button"
-              onClick={() => void reloadFromServer()}
-              disabled={busy !== null}
-              className="rounded-md border border-alert-border px-2.5 py-1 text-[12px] text-alert transition-colors hover:bg-ink-100 disabled:opacity-60"
-            >
-              {t("重新加载")}
-            </button>
-          </div>
-        ) : (
-          <p className="flex items-center gap-2 text-[12px] text-ink-500"><Loader2 size={13} className="animate-spin" />{t("频道配置加载中…")}</p>
-        )}
-      </section>
+      <Card>
+        <CardHeader className="max-sm:has-data-[slot=card-action]:grid-cols-1">
+          <CardTitle className="flex items-center gap-2">
+            <LayoutGrid className="size-4 text-muted-foreground" />
+            {t("内容频道")}
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {status === "error" ? (
+            <Alert variant="destructive">
+              <AlertCircle />
+              <AlertDescription className="flex flex-wrap items-center gap-2">
+                <span>{t("频道配置加载失败，请重试")}</span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void reloadFromServer()}
+                  disabled={busy !== null}
+                >
+                  {t("重新加载")}
+                </Button>
+              </AlertDescription>
+            </Alert>
+          ) : (
+            <p className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner />{t("频道配置加载中…")}</p>
+          )}
+        </CardContent>
+      </Card>
     );
   }
 
   return (
-    <section className="panel space-y-3 p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-[14px] font-semibold text-ink-950">
-          <LayoutGrid size={14} className="text-accent" />
+    <Card>
+      <CardHeader className="max-sm:has-data-[slot=card-action]:grid-cols-1">
+        <CardTitle className="flex items-center gap-2">
+          <LayoutGrid className="size-4 text-muted-foreground" />
           {t("内容频道")}
-        </div>
-        <div className="flex items-center gap-1.5">
-          <button
+        </CardTitle>
+        <CardDescription>
+          {t("资源流顶部的频道：标签、收录分类、顺序与显隐；保存后前台立即生效。")}
+          {dirty && <span className="ml-1 font-medium text-destructive">{t("有未保存的修改")}</span>}
+        </CardDescription>
+        <CardAction className="flex flex-wrap justify-end gap-2 max-sm:col-start-1 max-sm:row-span-1 max-sm:row-start-auto max-sm:justify-self-start">
+          <Button
             type="button"
+            variant={resetArmed ? "destructive" : "outline"}
+            size="sm"
             onClick={() => void restore()}
             disabled={busy !== null}
-            className={
-              "inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[12px] transition-colors disabled:opacity-60 " +
-              (resetArmed
-                ? "border-alert-border text-alert hover:bg-ink-100"
-                : "border-ink-200 text-ink-600 hover:bg-ink-100 hover:text-ink-900")
-            }
           >
-            <RotateCcw size={12} />
+            <RotateCcw />
             {resetArmed ? t("确认恢复出厂") : t("恢复出厂")}
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant={dirty ? "default" : "outline"}
+            size="sm"
             onClick={() => void save()}
             disabled={!dirty || busy !== null}
-            className={
-              "inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors " +
-              (dirty
-                ? "bg-solid text-on-solid hover:bg-solid-hover"
-                : "border border-ink-200 text-ink-400")
-            }
           >
-            {busy === "save" ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />}
+            {busy === "save" ? <Spinner /> : <Save />}
             {t("保存频道")}
-          </button>
-        </div>
-      </div>
-      <p className="text-[12px] leading-relaxed text-ink-500">
-        {t("资源流顶部的频道：标签、收录分类、顺序与显隐；保存后前台立即生效。")}
-        {dirty && <span className="ml-1 font-medium text-alert">{t("有未保存的修改")}</span>}
-      </p>
+          </Button>
+        </CardAction>
+      </CardHeader>
 
-      {/* 存储里的配置坏了：当前渲染的是出厂回退，必须显性说出来并给一键恢复，否则只会看到「配置丢了」 */}
-      {configError && (
-        <div role="alert" className="panel flex flex-wrap items-center gap-2 border-alert-border p-3 text-[12px] text-alert">
-          <span>{t("存储的频道配置无法读取，当前按出厂频道运行：{reason}", { reason: configError })}</span>
-          <button
-            type="button"
-            onClick={() => void restore()}
-            disabled={busy !== null}
-            className="rounded border border-alert-border px-2 py-0.5 text-[12px] transition-colors hover:bg-ink-100 disabled:opacity-60"
-          >
-            {resetArmed ? t("确认恢复出厂") : t("恢复出厂")}
-          </button>
-        </div>
-      )}
-      {error && (
-        <div role="alert" className="panel flex flex-wrap items-center gap-2 border-alert-border p-3 text-[12px] text-alert">
-          <span>{error}</span>
-          {conflict && (
-            <button
-              type="button"
-              onClick={() => void reloadFromServer()}
-              disabled={busy !== null}
-              className="rounded border border-alert-border px-2 py-0.5 text-[12px] transition-colors hover:bg-ink-100 disabled:opacity-60"
-            >
-              {t("重新加载")}
-            </button>
-          )}
-        </div>
-      )}
-
-      <div className="divide-y divide-ink-100 rounded-lg border border-ink-200 bg-surface">
-        {draft.map((ch, index) => {
-          const effective = effectiveCategories(ch);
-          const open = openKey === ch.key;
-          const blockedForGuests = guestHidden.length > 0 && effective.length > 0 && effective.every((key) => guestHidden.includes(key));
-          return (
-            <div key={ch.key} className="px-3 py-2">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-                <button
+      <CardContent className="flex flex-col gap-4">
+        {/* 存储里的配置坏了：当前渲染的是出厂回退，必须显性说出来并给一键恢复，否则只会看到「配置丢了」 */}
+        {configError && (
+          <Alert variant="destructive">
+            <AlertCircle />
+            <AlertDescription className="flex flex-wrap items-center gap-2">
+              <span>{t("存储的频道配置无法读取，当前按出厂频道运行：{reason}", { reason: configError })}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void restore()}
+                disabled={busy !== null}
+              >
+                {resetArmed ? t("确认恢复出厂") : t("恢复出厂")}
+              </Button>
+            </AlertDescription>
+          </Alert>
+        )}
+        {error && (
+          <Alert variant="destructive">
+            <AlertCircle />
+            <AlertDescription className="flex flex-wrap items-center gap-2">
+              <span>{error}</span>
+              {conflict && (
+                <Button
                   type="button"
-                  role="switch"
-                  aria-checked={ch.visible}
-                  aria-label={t("在频道条显示")}
-                  onClick={() => patch(index, { visible: !ch.visible })}
-                  disabled={locked}
-                  className={
-                    "inline-flex h-5 items-center gap-1 rounded border px-1.5 text-[11px] transition-colors disabled:opacity-50 " +
-                    (ch.visible
-                      ? "border-brand-border bg-brand-subtle font-medium text-accent"
-                      : "border-ink-200 bg-canvas text-ink-500 hover:text-ink-900")
-                  }
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void reloadFromServer()}
+                  disabled={busy !== null}
                 >
-                  {ch.visible ? <Check size={11} /> : null}
-                  {ch.visible ? t("显示") : t("隐藏")}
-                </button>
-                <input
-                  value={ch.label}
-                  onChange={(event) => patch(index, { label: event.target.value })}
-                  disabled={locked}
-                  aria-label={t("频道标签")}
-                  maxLength={16}
-                  className="h-7 w-[7.5rem] rounded-md border border-ink-200 bg-canvas px-2 text-[12px] text-ink-900 outline-none focus:border-accent disabled:opacity-60"
-                />
-                <button
-                  type="button"
-                  onClick={() => setOpenKey(open ? null : ch.key)}
-                  aria-expanded={open}
-                  className="inline-flex h-7 items-center gap-1 rounded-md border border-ink-200 bg-surface px-2 text-[12px] text-ink-600 transition-colors hover:text-ink-900"
-                >
-                  {t("收录 {n} 类", { n: effective.length })}
-                  <ChevronDown size={12} className={open ? "rotate-180 transition-transform" : "transition-transform"} />
-                </button>
-                {/* 当前口径在窄屏独占一行并允许换行：截断会让「这个频道到底筛了什么」完全看不见 */}
-                <span className="w-full min-w-0 text-[11px] leading-snug text-ink-500 sm:w-auto sm:flex-1 sm:truncate">{policyLine(ch)}</span>
-                <div className="flex shrink-0 items-center gap-0.5 sm:ml-auto">
-                  <button type="button" onClick={() => move(index, -1)} disabled={locked || index === 0} aria-label={t("上移")} title={t("上移")}
-                    className="inline-flex h-6 w-6 items-center justify-center rounded text-ink-500 hover:bg-ink-100 hover:text-ink-900 disabled:opacity-40">
-                    <ArrowUp size={13} />
-                  </button>
-                  <button type="button" onClick={() => move(index, 1)} disabled={locked || index === draft.length - 1} aria-label={t("下移")} title={t("下移")}
-                    className="inline-flex h-6 w-6 items-center justify-center rounded text-ink-500 hover:bg-ink-100 hover:text-ink-900 disabled:opacity-40">
-                    <ArrowDown size={13} />
-                  </button>
-                  <button type="button"
-                    disabled={locked}
-                    onClick={() => {
-                      if (deleteArmed === ch.key) { removeChannel(index); setDeleteArmed(null); return; }
-                      setDeleteArmed(ch.key);
-                    }}
-                    aria-label={deleteArmed === ch.key ? t("再点一次确认删除") : t("删除频道")}
-                    title={deleteArmed === ch.key ? t("再点一次确认删除，该频道的分享与 RSS 链接会失效") : t("删除频道")}
-                    className={`inline-flex h-6 w-6 items-center justify-center rounded transition-colors ${deleteArmed === ch.key ? "bg-alert/10 text-alert" : "text-ink-500 hover:bg-ink-100 hover:text-alert"}`}>
-                    <Trash2 size={13} />
-                  </button>
-                </div>
-              </div>
+                  {t("重新加载")}
+                </Button>
+              )}
+            </AlertDescription>
+          </Alert>
+        )}
 
-              {open && (
-                <div className="mt-2 space-y-2 rounded-md border border-ink-100 bg-canvas/60 p-2.5">
-                  <div>
-                    <div className="mb-1 text-[11px] font-medium text-ink-700">{t("包含分类（至少 1 个）")}</div>
-                    <div className="space-y-1">
-                      {CATEGORY_GROUPS.map((group) => (
-                        <div key={group.key} className="flex flex-wrap items-center gap-1">
-                          <span className="w-16 shrink-0 text-[11px] text-ink-400">{t(group.label)}</span>
-                          {group.categories.map((key) => (
-                            <button
-                              key={key}
-                              type="button"
-                              aria-pressed={ch.categories.includes(key)}
-                              onClick={() => toggleCategory(index, "categories", key)}
-                              disabled={locked}
-                              className={
-                                "rounded border px-1.5 py-0.5 text-[11px] transition-colors disabled:opacity-50 " +
-                                (ch.categories.includes(key)
-                                  ? "border-brand-border bg-brand-subtle font-medium text-accent"
-                                  : "border-ink-200 bg-surface text-ink-600 hover:text-ink-900")
-                              }
-                            >
-                              {t(CATEGORY_LABEL[key] ?? key)}
-                            </button>
-                          ))}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="mb-1 text-[11px] font-medium text-ink-700">{t("排除分类（排除优先于包含）")}</div>
-                    <div className="space-y-1">
-                      {CATEGORY_GROUPS.map((group) => (
-                        <div key={group.key} className="flex flex-wrap items-center gap-1">
-                          <span className="w-16 shrink-0 text-[11px] text-ink-400">{t(group.label)}</span>
-                          {group.categories.map((key) => (
-                            <button
-                              key={key}
-                              type="button"
-                              aria-pressed={ch.exclude.includes(key)}
-                              onClick={() => toggleCategory(index, "exclude", key)}
-                              disabled={locked}
-                              className={
-                                "rounded border px-1.5 py-0.5 text-[11px] transition-colors disabled:opacity-50 " +
-                                (ch.exclude.includes(key)
-                                  ? "border-alert-border bg-canvas font-medium text-alert"
-                                  : "border-ink-200 bg-surface text-ink-600 hover:text-ink-900")
-                              }
-                            >
-                              {t(CATEGORY_LABEL[key] ?? key)}
-                            </button>
-                          ))}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                  <label className="flex items-center gap-1.5 text-[11px] text-ink-600">
-                    <input
-                      type="checkbox"
-                      checked={ch.labelStyle === "news"}
-                      onChange={(event) => patch(index, { labelStyle: event.target.checked ? "news" : "category" })}
+        <div className="divide-y rounded-lg border">
+          {draft.map((ch, index) => {
+            const effective = effectiveCategories(ch);
+            const open = openKey === ch.key;
+            const blockedForGuests = guestHidden.length > 0 && effective.length > 0 && effective.every((key) => guestHidden.includes(key));
+            return (
+              <div key={ch.key} className="flex flex-col gap-4 p-4">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-sm has-disabled:cursor-not-allowed has-disabled:opacity-50">
+                    <Switch
+                      checked={ch.visible}
+                      aria-label={t("在频道条显示")}
+                      onCheckedChange={(v) => patch(index, { visible: v })}
                       disabled={locked}
                     />
-                    {t("栏目名按资讯口径（新闻/资讯类频道用资讯栏目名）")}
+                    <span className={ch.visible ? "font-medium" : "text-muted-foreground"}>{ch.visible ? t("显示") : t("隐藏")}</span>
                   </label>
-                  {ch.categories.some((key) => ch.exclude.includes(key)) && (
-                    <p className="text-[11px] text-alert">{t("已同时勾选，排除优先")}</p>
-                  )}
-                  {blockedForGuests && (
-                    <p className="text-[11px] text-alert">{t("这个频道对未登录访客是空的（分类被站点访问策略隐藏）")}</p>
-                  )}
-                  <p className="text-[11px] text-ink-400">{t("频道参数 key：{key}（链接参数 ?preset={key}，创建后不可修改）", { key: ch.key })}</p>
+                  <Input
+                    value={ch.label}
+                    onChange={(event) => patch(index, { label: event.target.value })}
+                    disabled={locked}
+                    aria-label={t("频道标签")}
+                    maxLength={16}
+                    className="w-36"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setOpenKey(open ? null : ch.key)}
+                    aria-expanded={open}
+                  >
+                    {t("收录 {n} 类", { n: effective.length })}
+                    <ChevronDown className={open ? "rotate-180 transition-transform" : "transition-transform"} />
+                  </Button>
+                  {/* 当前口径在窄屏独占一行并允许换行：截断会让「这个频道到底筛了什么」完全看不见 */}
+                  <span className="w-full min-w-0 text-sm text-muted-foreground sm:w-auto sm:flex-1 sm:truncate">{policyLine(ch)}</span>
+                  <div className="flex shrink-0 items-center gap-1 sm:ml-auto">
+                    <Button type="button" variant="ghost" size="icon-sm" onClick={() => move(index, -1)} disabled={locked || index === 0} aria-label={t("上移")} title={t("上移")}>
+                      <ArrowUp />
+                    </Button>
+                    <Button type="button" variant="ghost" size="icon-sm" onClick={() => move(index, 1)} disabled={locked || index === draft.length - 1} aria-label={t("下移")} title={t("下移")}>
+                      <ArrowDown />
+                    </Button>
+                    <Button type="button" variant={deleteArmed === ch.key ? "destructive" : "ghost"} size="icon-sm"
+                      disabled={locked}
+                      onClick={() => {
+                        if (deleteArmed === ch.key) { removeChannel(index); setDeleteArmed(null); return; }
+                        setDeleteArmed(ch.key);
+                      }}
+                      aria-label={deleteArmed === ch.key ? t("再点一次确认删除") : t("删除频道")}
+                      title={deleteArmed === ch.key ? t("再点一次确认删除，该频道的分享与 RSS 链接会失效") : t("删除频道")}>
+                      <Trash2 />
+                    </Button>
+                  </div>
                 </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <button
+                {open && (
+                  <FieldGroup className="gap-6 rounded-lg border bg-muted/30 p-4">
+                    <FieldSet className="gap-3">
+                      <FieldLegend variant="label" className="mb-0">{t("包含分类（至少 1 个）")}</FieldLegend>
+                      {CATEGORY_GROUPS.map((group) => (
+                        <div key={group.key} className="flex flex-wrap items-center gap-2">
+                          <span className="w-20 shrink-0 text-xs text-muted-foreground">{t(group.label)}</span>
+                          {group.categories.map((key) => (
+                            <Toggle
+                              key={key}
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              pressed={ch.categories.includes(key)}
+                              onPressedChange={() => toggleCategory(index, "categories", key)}
+                              disabled={locked}
+                            >
+                              {t(CATEGORY_LABEL[key] ?? key)}
+                            </Toggle>
+                          ))}
+                        </div>
+                      ))}
+                    </FieldSet>
+                    <FieldSet className="gap-3">
+                      <FieldLegend variant="label" className="mb-0">{t("排除分类（排除优先于包含）")}</FieldLegend>
+                      {CATEGORY_GROUPS.map((group) => (
+                        <div key={group.key} className="flex flex-wrap items-center gap-2">
+                          <span className="w-20 shrink-0 text-xs text-muted-foreground">{t(group.label)}</span>
+                          {group.categories.map((key) => (
+                            <Toggle
+                              key={key}
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              pressed={ch.exclude.includes(key)}
+                              onPressedChange={() => toggleCategory(index, "exclude", key)}
+                              disabled={locked}
+                              className="data-[state=on]:text-destructive"
+                            >
+                              {t(CATEGORY_LABEL[key] ?? key)}
+                            </Toggle>
+                          ))}
+                        </div>
+                      ))}
+                    </FieldSet>
+                    <Field orientation="horizontal">
+                      <Checkbox
+                        id={`channel-news-${ch.key}`}
+                        checked={ch.labelStyle === "news"}
+                        onCheckedChange={(v) => patch(index, { labelStyle: v === true ? "news" : "category" })}
+                        disabled={locked}
+                      />
+                      <FieldLabel htmlFor={`channel-news-${ch.key}`} className="font-normal">
+                        {t("栏目名按资讯口径（新闻/资讯类频道用资讯栏目名）")}
+                      </FieldLabel>
+                    </Field>
+                    {(ch.categories.some((key) => ch.exclude.includes(key)) || blockedForGuests) && (
+                      <div className="flex flex-col gap-1">
+                        {ch.categories.some((key) => ch.exclude.includes(key)) && (
+                          <FieldError>{t("已同时勾选，排除优先")}</FieldError>
+                        )}
+                        {blockedForGuests && (
+                          <FieldError>{t("这个频道对未登录访客是空的（分类被站点访问策略隐藏）")}</FieldError>
+                        )}
+                      </div>
+                    )}
+                    <FieldDescription>{t("频道参数 key：{key}（链接参数 ?preset={key}，创建后不可修改）", { key: ch.key })}</FieldDescription>
+                  </FieldGroup>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </CardContent>
+
+      <CardFooter className="flex-wrap justify-between gap-2 border-t">
+        <Button
           type="button"
+          variant="outline"
+          size="sm"
           onClick={addChannel}
           disabled={locked || draft.length >= MAX_CHANNELS}
-          className="inline-flex items-center gap-1 rounded-md border border-ink-200 px-2.5 py-1 text-[12px] text-ink-700 transition-colors hover:bg-ink-100 disabled:opacity-60"
         >
-          <Plus size={12} />
+          <Plus />
           {t("新增频道")}
-        </button>
-        <span className="text-[11px] text-ink-400">{t("最多 {n} 个频道；出厂 {m} 个", { n: MAX_CHANNELS, m: defaults.length })}</span>
-      </div>
-    </section>
+        </Button>
+        <span className="text-sm text-muted-foreground">{t("最多 {n} 个频道；出厂 {m} 个", { n: MAX_CHANNELS, m: defaults.length })}</span>
+      </CardFooter>
+    </Card>
   );
 }

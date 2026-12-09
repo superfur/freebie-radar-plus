@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { t } from "../lib/i18n.ts";
 import { planTour, type TourCloseReason, type TourStep } from "../lib/tour.ts";
 import { findVisibleTourTarget, measureTourTarget, type TourRect } from "../lib/tourDom.ts";
+import { Button } from "@/components/ui/button";
 
 /**
  * 聚光灯导览的绘制层。
@@ -235,18 +236,18 @@ export function TourOverlay({
       {/* 遮罩：有洞时用 4 块面板围出来，洞里的页面保持可见（也允许用户点） */}
       {hole ? (
         <>
-          <div className="pointer-events-auto fixed inset-x-0 top-0 bg-ink-950/45" style={{ height: hole.top }} aria-hidden="true" />
-          <div className="pointer-events-auto fixed inset-x-0 bottom-0 bg-ink-950/45" style={{ top: hole.top + hole.height }} aria-hidden="true" />
-          <div className="pointer-events-auto fixed left-0 bg-ink-950/45" style={{ top: hole.top, height: hole.height, width: hole.left }} aria-hidden="true" />
-          <div className="pointer-events-auto fixed right-0 bg-ink-950/45" style={{ top: hole.top, height: hole.height, left: hole.left + hole.width }} aria-hidden="true" />
+          <div className="pointer-events-auto fixed inset-x-0 top-0 bg-black/50" style={{ height: hole.top }} aria-hidden="true" />
+          <div className="pointer-events-auto fixed inset-x-0 bottom-0 bg-black/50" style={{ top: hole.top + hole.height }} aria-hidden="true" />
+          <div className="pointer-events-auto fixed left-0 bg-black/50" style={{ top: hole.top, height: hole.height, width: hole.left }} aria-hidden="true" />
+          <div className="pointer-events-auto fixed right-0 bg-black/50" style={{ top: hole.top, height: hole.height, left: hole.left + hole.width }} aria-hidden="true" />
           <div
-            className={`pointer-events-none fixed rounded-lg ring-2 ring-accent ${reducedMotion ? "" : "tour-ring"}`}
+            className={`pointer-events-none fixed rounded-lg ring-2 ring-primary ${reducedMotion ? "" : "tour-ring"}`}
             style={{ top: hole.top, left: hole.left, width: hole.width, height: hole.height }}
             aria-hidden="true"
           />
         </>
       ) : (
-        <div className="pointer-events-auto fixed inset-0 bg-ink-950/45" aria-hidden="true" />
+        <div className="pointer-events-auto fixed inset-0 bg-black/50" aria-hidden="true" />
       )}
 
       <div
@@ -255,51 +256,54 @@ export function TourOverlay({
         aria-modal="true"
         aria-labelledby="tour-step-title"
         tabIndex={-1}
-        className="panel pointer-events-auto fixed z-[71] space-y-2.5 p-4 shadow-xl outline-none"
+        className="pointer-events-auto fixed z-[71] flex flex-col gap-4 rounded-md border bg-popover p-4 text-popover-foreground shadow-md outline-none"
         style={narrow ? { position: "fixed", left: 16, right: 16, bottom: 16 } : cardStyle}
       >
         <div className="flex items-start justify-between gap-2">
-          <div>
-            <div className="font-mono text-[11px] text-ink-400">
+          <div className="flex flex-col gap-1">
+            <div className="text-xs text-muted-foreground tabular-nums">
               {activeIndex + 1}/{plan.length}
             </div>
-            <h2 id="tour-step-title" className="text-[14px] font-semibold text-ink-950">
+            <h2 id="tour-step-title" className="leading-none font-medium">
               {step?.title}
             </h2>
           </div>
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="icon-sm"
             onClick={() => close("done")}
-            className="rounded p-1 text-ink-400 hover:bg-ink-100 hover:text-ink-900"
+            className="-mt-1 -mr-1 text-muted-foreground"
             title={t("跳过导览")}
             aria-label={t("跳过导览")}
           >
-            <X size={13} />
-          </button>
+            <X />
+          </Button>
         </div>
 
-        <p className="text-[12px] leading-relaxed text-ink-600">{step?.body}</p>
+        <p className="text-sm text-muted-foreground">{step?.body}</p>
 
-        <div className="flex items-center justify-between gap-2 pt-0.5">
-          <button type="button" onClick={() => close("done")} className="text-[12px] text-ink-500 hover:text-ink-900">
+        <div className="flex items-center justify-between gap-2">
+          <Button type="button" variant="ghost" size="sm" onClick={() => close("done")}>
             {t("跳过")}
-          </button>
-          <div className="flex items-center gap-1.5">
-            <button
+          </Button>
+          <div className="flex items-center gap-2">
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               onClick={() => move(-1)}
               disabled={activeIndex === 0}
-              className="inline-flex items-center gap-1 rounded-lg border border-ink-200 bg-surface px-2.5 py-1 text-[12px] font-medium text-ink-700 hover:bg-ink-100 disabled:opacity-40"
             >
-              <ChevronLeft size={12} /> {t("上一步")}
-            </button>
-            <button
+              <ChevronLeft /> {t("上一步")}
+            </Button>
+            <Button
               type="button"
+              size="sm"
               onClick={() => move(1)}
-              className="inline-flex items-center gap-1 rounded-lg bg-solid px-2.5 py-1 text-[12px] font-medium text-on-solid hover:bg-solid-hover"
             >
-              {activeIndex + 1 === plan.length ? t("完成") : t("下一步")} <ChevronRight size={12} />
-            </button>
+              {activeIndex + 1 === plan.length ? t("完成") : t("下一步")} <ChevronRight />
+            </Button>
           </div>
         </div>
 

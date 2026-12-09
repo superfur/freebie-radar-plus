@@ -1,4 +1,6 @@
 import { X } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import type { FeedState } from "../lib/feedQuery.ts";
 import { t } from "../lib/i18n.ts";
 import { KIND_LABEL, OBTAIN_LABEL } from "../../../shared/taxonomy.ts";
@@ -35,14 +37,15 @@ export function ActiveFilters({ state, onRemove, onReset, sourceName, categoryNa
 }) {
   const chips = activeFilterChips(state, { sourceName, categoryName });
   if (!chips.length) return null;
-  return <div className="filter-chips" aria-label={t("当前筛选条件")}>
-    <span className="filter-chips-label">{t("当前条件")}</span>
-    {chips.map((chip) => <span key={chip.key + (chip.value ?? "")} className={"filter-chip" + (chip.tone === "plain" ? " filter-chip-plain" : "")}>
-      <span className="filter-chip-text">{chip.label}</span>
-      <button type="button" onClick={() => onRemove(chip.key, chip.value)} aria-label={t("移除筛选：{name}", { name: chip.label })} title={t("移除筛选：{name}", { name: chip.label })}>
-        <X size={11} aria-hidden="true" />
+  return <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3" aria-label={t("当前筛选条件")}>
+    <span className="text-sm text-muted-foreground">{t("当前条件")}</span>
+    {chips.map((chip) => <Badge key={chip.key + (chip.value ?? "")} variant={chip.tone === "plain" ? "outline" : "secondary"} className="max-w-full pr-0.5">
+      <span className="truncate">{chip.label}</span>
+      <button type="button" onClick={() => onRemove(chip.key, chip.value)} aria-label={t("移除筛选：{name}", { name: chip.label })} title={t("移除筛选：{name}", { name: chip.label })}
+        className="inline-flex size-4 shrink-0 items-center justify-center rounded-full opacity-60 outline-none hover:opacity-100 focus-visible:ring-[3px] focus-visible:ring-ring/50">
+        <X className="size-3" aria-hidden="true" />
       </button>
-    </span>)}
-    <button type="button" className="filter-chips-reset" onClick={onReset}>{t("全部清除")}</button>
+    </Badge>)}
+    <Button type="button" variant="ghost" size="sm" className="ml-auto" onClick={onReset}>{t("全部清除")}</Button>
   </div>;
 }

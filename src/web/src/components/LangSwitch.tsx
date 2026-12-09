@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import { getLang, LANGS, setLang, t } from "../lib/i18n.ts";
 
 /**
@@ -10,17 +11,16 @@ export function LangSwitch({ className }: { className?: string }) {
   const label = t("切换界面语言：{lang}", { lang: target.label });
 
   return (
-    <button
+    <Button
       type="button"
+      variant="ghost"
+      size="icon-sm"
       onClick={() => setLang(target.key)}
-      className={
-        className ??
-        "inline-flex h-7 items-center gap-1 rounded-md border border-ink-200 bg-surface px-2 text-[12px] font-medium text-ink-700 transition-colors hover:bg-ink-100 hover:text-ink-950"
-      }
+      className={className}
       title={label}
       aria-label={label}
     >
-      <span className="font-mono text-[11px] font-semibold tracking-tight">{target.short}</span>
-    </button>
+      <span className="text-xs font-semibold">{target.short}</span>
+    </Button>
   );
 }

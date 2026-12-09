@@ -1,5 +1,8 @@
 import { useState } from "react";
 import { CheckCheck, ChevronDown, ExternalLink } from "lucide-react";
+import { cn } from "cn";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { t } from "../lib/i18n.ts";
 import type { ExternalHit, ExternalStatus } from "../lib/useExternalSearch.ts";
 
@@ -27,17 +30,17 @@ export function ExternalHitRow({ hit }: { hit: ExternalHit }) {
       href={hit.url}
       target="_blank"
       rel="noopener noreferrer nofollow"
-      className={"group flex flex-col gap-px px-2.5 py-1.5 transition-colors " + (verified ? "bg-emerald-50/70 hover:bg-emerald-50" : "hover:bg-canvas")}
+      className={cn("group flex flex-col gap-1 px-3 py-2.5 transition-colors", verified ? "bg-deal-subtle/50 hover:bg-deal-subtle" : "hover:bg-muted/50")}
     >
-      <div className="flex items-center gap-1.5">
-        {verified ? <CheckCheck size={11} className="shrink-0 text-emerald-700" /> : null}
-        <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-ink-900 group-hover:text-accent">{hit.title}</span>
+      <div className="flex items-center gap-2">
+        {verified ? <CheckCheck className="size-4 shrink-0 text-deal" /> : null}
+        <span className="min-w-0 flex-1 truncate text-sm font-medium group-hover:text-primary">{hit.title}</span>
         {hit.extractCode ? (
-          <span className="shrink-0 rounded bg-accent/10 px-1 font-mono text-[11px] text-accent">{hit.extractCode}</span>
+          <Badge variant="code" className="font-mono">{hit.extractCode}</Badge>
         ) : null}
-        <ExternalLink size={11} className="shrink-0 text-ink-300 group-hover:text-accent" />
+        <ExternalLink className="size-4 shrink-0 text-muted-foreground group-hover:text-primary" />
       </div>
-      {meta.length ? <div className="truncate text-[11px] text-ink-400">{meta.join(" · ")}</div> : null}
+      {meta.length ? <div className="truncate text-xs text-muted-foreground">{meta.join(" · ")}</div> : null}
     </a>
   );
 }
@@ -58,39 +61,35 @@ export function ExternalProviderBlock({
   const visible = collapsedSize && !expanded ? hits.slice(0, collapsedSize) : hits;
   const hidden = hits.length - visible.length;
   return (
-    <section>
-      <div className="mb-1 flex flex-wrap items-center gap-1.5 text-[11px]">
-        <span className="font-medium text-ink-700">{status.label}</span>
+    <section className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="font-medium">{status.label}</span>
         {showCount ? (
-          <span className="text-ink-400">
+          <Badge variant={status.ok ? "secondary" : "alert"} className="tabular-nums">
             {!status.ok ? t("不可用") : status.hits.length ? t("{n} 条", { n: status.hits.length }) : t("无结果")}
-          </span>
+          </Badge>
         ) : null}
-        {status.cached ? <span className="text-ink-400">{t("缓存")}</span> : null}
-        {typeof status.elapsedMs === "number" ? <span className="ml-auto text-ink-400">{status.elapsedMs}ms</span> : null}
+        {status.cached ? <Badge variant="outline">{t("缓存")}</Badge> : null}
+        {typeof status.elapsedMs === "number" ? <span className="ml-auto text-xs text-muted-foreground tabular-nums">{status.elapsedMs}ms</span> : null}
       </div>
       {status.ok ? (
         visible.length ? (
           <>
-            <div className="divide-y divide-ink-100 overflow-hidden rounded-md border border-ink-200 bg-surface">
+            <div className="divide-y overflow-hidden rounded-lg border bg-card">
               {visible.map((hit) => (
                 <ExternalHitRow key={`${hit.provider}:${hit.url}`} hit={hit} />
               ))}
             </div>
             {hidden > 0 ? (
-              <button
-                type="button"
-                onClick={() => setExpanded(true)}
-                className="mt-1 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-ink-500 transition-colors hover:text-accent"
-              >
-                <ChevronDown size={12} />
+              <Button type="button" variant="ghost" size="sm" onClick={() => setExpanded(true)} className="self-start">
+                <ChevronDown />
                 {t("展开其余 {n} 条", { n: hidden })}
-              </button>
+              </Button>
             ) : null}
           </>
         ) : null
       ) : (
-        <p className="rounded-md border border-dashed border-ink-200 px-2.5 py-1.5 text-[11px] text-ink-400">
+        <p className="rounded-lg border border-dashed px-3 py-2.5 text-sm text-muted-foreground">
           {status.error ?? t("外部源当前不可用")}
         </p>
       )}

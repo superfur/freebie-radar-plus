@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { Moon, Sun } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { getCurrentTheme, setThemeMode, subscribeTheme } from "../lib/theme.ts";
 import { t } from "../lib/i18n.ts";
 
@@ -14,18 +15,17 @@ export function ThemeSwitch({ className }: { className?: string }) {
   const label = next === "dark" ? t("切换到深色模式") : t("切换到浅色模式");
 
   return (
-    <button
+    <Button
       type="button"
+      variant="ghost"
+      size="icon-sm"
       onClick={() => setThemeMode(next)}
-      className={
-        className ??
-        "inline-flex h-7 items-center justify-center rounded-md border border-ink-200 bg-surface px-2 text-ink-700 transition-colors hover:bg-ink-100 hover:text-ink-950"
-      }
+      className={className}
       title={label}
       aria-label={label}
       aria-pressed={theme === "dark"}
     >
-      {theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
-    </button>
+      {theme === "dark" ? <Sun /> : <Moon />}
+    </Button>
   );
 }

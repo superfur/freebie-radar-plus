@@ -1,5 +1,12 @@
-import { useEffect, useRef, useState } from "react";
-import { ChevronDown, Download, Loader2, X } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { ChevronDown, Download, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Field, FieldContent, FieldDescription, FieldLabel, FieldTitle } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
+import { Spinner } from "@/components/ui/spinner";
 import {
   DEFAULT_REASONING_LEVELS,
   REASONING_LEVELS,
@@ -26,54 +33,67 @@ export function ModelPicker({ models, busy, error, onPick, onClose }: {
   onPick: (model: DiscoveredModel) => void;
   onClose: () => void;
 }) {
+  // 父组件渲染即视为打开；点外部 / Esc 走 onClose，与原先的「关闭」按钮同一出口。
   return (
-    <div className="mt-2 w-full min-w-0 rounded-lg border border-ink-200 bg-surface">
-      <div className="flex items-center justify-between gap-2 border-b border-ink-200 px-3 py-1.5">
-        <span className="text-[11px] font-medium text-ink-700">
-          {busy ? t("正在向端点索取模型列表…") : error ? t("获取失败") : t("共 {n} 个模型，点选即填入", { n: models.length })}
-        </span>
-        <button type="button" onClick={onClose} className="text-ink-500 hover:text-ink-900" aria-label={t("关闭")}>
-          <X size={13} />
-        </button>
-      </div>
-      {error ? (
-        <p className="rounded-b-lg bg-alert-subtle px-3 py-2 text-[11px] leading-snug break-words text-alert">{error}</p>
-      ) : busy ? (
-        <p className="flex items-center gap-1.5 px-3 py-2 text-[11px] text-ink-500">
-          <Loader2 size={12} className="animate-spin" /> {t("请求中…")}
-        </p>
-      ) : models.length === 0 ? (
-        <p className="px-3 py-2 text-[11px] text-ink-500">{t("端点没有返回任何模型，请手动填写模型名")}</p>
-      ) : (
-        <ul className="max-h-64 overflow-y-auto py-1">
-          {models.map((m) => (
-            <li key={m.id} className="min-w-0">
-              <button
-                type="button"
-                onClick={() => onPick(m)}
-                className="flex w-full min-w-0 items-baseline justify-between gap-2 px-3 py-1.5 text-left hover:bg-surface-hover"
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-mono text-[12px] text-ink-900">{m.id}</span>
-                  {m.name && m.name !== m.id && (
-                    <span className="block truncate text-[11px] text-ink-500">{m.name}</span>
-                  )}
-                </span>
-                <span className="hidden shrink-0 font-mono text-[11px] text-ink-500 sm:inline">
-                  {[
-                    m.profile.contextWindow ? `${formatCapacity(m.profile.contextWindow)} ${t("上下文")}` : "",
-                    m.profile.maxOutputTokens ? `${formatCapacity(m.profile.maxOutputTokens)} ${t("输出")}` : "",
-                    m.profile.vision ? t("视觉") : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+    <Popover open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <PopoverAnchor asChild>
+        <div className="mt-2 w-full min-w-0" />
+      </PopoverAnchor>
+      <PopoverContent
+        align="start"
+        sideOffset={0}
+        // 原先是内联列表，打开时不抢焦点；保持焦点留在触发按钮 / 模型名输入框。
+        onOpenAutoFocus={(e) => e.preventDefault()}
+        className="w-(--radix-popover-trigger-width) min-w-0 overflow-hidden p-0"
+      >
+        <div className="flex items-center justify-between gap-2 border-b px-3 py-2">
+          <span className="text-xs font-medium text-muted-foreground">
+            {busy ? t("正在向端点索取模型列表…") : error ? t("获取失败") : t("共 {n} 个模型，点选即填入", { n: models.length })}
+          </span>
+          <Button type="button" variant="ghost" size="icon-sm" onClick={onClose} aria-label={t("关闭")}>
+            <X />
+          </Button>
+        </div>
+        {error ? (
+          <p role="alert" className="px-3 py-3 text-sm break-words text-destructive">{error}</p>
+        ) : busy ? (
+          <p className="flex items-center gap-2 px-3 py-3 text-sm text-muted-foreground">
+            <Spinner aria-hidden /> {t("请求中…")}
+          </p>
+        ) : models.length === 0 ? (
+          <p className="px-3 py-3 text-sm text-muted-foreground">{t("端点没有返回任何模型，请手动填写模型名")}</p>
+        ) : (
+          <ul className="max-h-64 overflow-y-auto py-1">
+            {models.map((m) => (
+              <li key={m.id} className="min-w-0">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => onPick(m)}
+                  className="h-auto w-full min-w-0 items-baseline justify-between gap-3 rounded-none px-3 py-2 text-left font-normal whitespace-normal"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-mono text-sm">{m.id}</span>
+                    {m.name && m.name !== m.id && (
+                      <span className="block truncate text-xs text-muted-foreground">{m.name}</span>
+                    )}
+                  </span>
+                  <span className="hidden shrink-0 text-xs text-muted-foreground tabular-nums sm:inline">
+                    {[
+                      m.profile.contextWindow ? `${formatCapacity(m.profile.contextWindow)} ${t("上下文")}` : "",
+                      m.profile.maxOutputTokens ? `${formatCapacity(m.profile.maxOutputTokens)} ${t("输出")}` : "",
+                      m.profile.vision ? t("视觉") : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -89,8 +109,8 @@ function EffortRow({ row, index, usedLevels, onChange, onRemove, canRemove }: {
 }) {
   const isOff = row.level === "off";
   return (
-    <div className="flex items-center gap-2">
-      <select
+    <div className="flex items-center gap-2 [&>[data-slot=native-select-wrapper]]:w-32 [&>[data-slot=native-select-wrapper]]:shrink-0">
+      <NativeSelect
         value={row.level}
         aria-label={`${t("思考档位")} ${index + 1}`}
         onChange={(e) => {
@@ -103,32 +123,32 @@ function EffortRow({ row, index, usedLevels, onChange, onRemove, canRemove }: {
           // 换档位时若右侧还是上一档位的默认写法，跟着改成新档位名，免得留个对不上的值。
           onChange({ level, value: row.value === row.level || row.value === "" ? level : row.value });
         }}
-        className="w-28 shrink-0 rounded-lg border border-ink-200 bg-surface px-2 py-1 text-[12px] text-ink-900 outline-none focus:border-brand"
       >
         {REASONING_LEVELS.map((level) => (
-          <option key={level} value={level} disabled={level !== row.level && usedLevels.includes(level)}>
+          <NativeSelectOption key={level} value={level} disabled={level !== row.level && usedLevels.includes(level)}>
             {level}
-          </option>
+          </NativeSelectOption>
         ))}
-      </select>
-      <input
+      </NativeSelect>
+      <Input
         // off 档位不展示残留写法，避免「关着思考却留着参数」的错觉。
         value={isOff ? "" : row.value}
         disabled={isOff}
         aria-label={`${t("API 参数值")} ${index + 1}`}
         onChange={(e) => onChange({ ...row, value: e.target.value })}
         placeholder={isOff ? t("关闭思考") : row.level}
-        className="min-w-0 flex-1 rounded-lg border border-ink-200 bg-surface px-2 py-1 font-mono text-[12px] text-ink-900 outline-none focus:border-brand disabled:opacity-60"
+        className="min-w-0 flex-1 font-mono"
       />
-      <button
+      <Button
         type="button"
+        variant="ghost"
+        size="icon"
         onClick={onRemove}
         disabled={!canRemove}
         aria-label={`${t("删除档位")} ${index + 1}`}
-        className="shrink-0 text-ink-500 hover:text-alert disabled:opacity-40"
       >
-        <X size={13} />
-      </button>
+        <X />
+      </Button>
     </div>
   );
 }
@@ -151,10 +171,12 @@ function CapacityField({ label, placeholder, value, onChange }: {
     syncedRef.current = value;
     setText(formatCapacity(value));
   }, [value]);
+  const id = useId();
   return (
-    <label className="block">
-      <span className="mb-1 block text-[12px] font-medium text-ink-700">{label}</span>
-      <input
+    <Field>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <Input
+        id={id}
         value={text}
         onChange={(e) => {
           setText(e.target.value);
@@ -174,9 +196,9 @@ function CapacityField({ label, placeholder, value, onChange }: {
           setText(formatCapacity(parsed !== undefined && !Number.isNaN(parsed) ? parsed : value));
         }}
         placeholder={placeholder}
-        className="w-full rounded-lg border border-ink-200 bg-surface px-2.5 py-1.5 font-mono text-[12px] text-ink-900 outline-none focus:border-brand"
+        className="font-mono"
       />
-    </label>
+    </Field>
   );
 }
 
@@ -195,6 +217,8 @@ export function ModelProfileFields({ profile, reasoningLevel, onReasoningLevel, 
   showThinking: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const thinkingId = useId();
+  const levelId = useId();
   const efforts = profile.reasoningEfforts ?? [];
   const patch = (next: Partial<AiModelProfile>) => onChange({ ...profile, ...next });
   // 选中的档位可能已被删除或换模型后不存在：此时按「端点默认」显示与提交，不留悬空值。
@@ -208,8 +232,8 @@ export function ModelProfileFields({ profile, reasoningLevel, onReasoningLevel, 
   };
 
   return (
-    <div className="rounded-lg border border-ink-200 bg-surface-hover p-3">
-      <div className="grid gap-3 sm:grid-cols-2">
+    <div className="flex flex-col gap-6 rounded-lg border bg-muted/30 p-4">
+      <div className="grid gap-4 sm:grid-cols-2">
         <CapacityField
           label={t("上下文窗口")}
           placeholder="1M"
@@ -224,77 +248,80 @@ export function ModelProfileFields({ profile, reasoningLevel, onReasoningLevel, 
         />
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-4">
-        <span className="text-[12px] font-medium text-ink-700">{t("输入类型")}</span>
-        {([["text", t("文本")], ["image", t("图片")]] as const).map(([key, label]) => (
-          <label key={key} className="flex items-center gap-1.5 text-[12px] text-ink-800">
-            <input
-              type="checkbox"
-              checked={key === "text" ? true : Boolean(profile.vision)}
-              disabled={key === "text"}
-              onChange={(e) => patch({ vision: e.target.checked })}
-              className="size-3.5 accent-brand"
-            />
-            {label}
-          </label>
-        ))}
-        <span className="text-[11px] text-ink-500">{t("审核只发文本，视觉能力用于标注模型能力")}</span>
-      </div>
+      <Field>
+        <FieldTitle>{t("输入类型")}</FieldTitle>
+        <div className="flex flex-wrap items-center gap-6">
+          {([["text", t("文本")], ["image", t("图片")]] as const).map(([key, label]) => (
+            <Field key={key} orientation="horizontal" className="w-auto">
+              <Checkbox
+                id={`${thinkingId}-${key}`}
+                checked={key === "text" ? true : Boolean(profile.vision)}
+                disabled={key === "text"}
+                onCheckedChange={(v) => patch({ vision: v === true })}
+              />
+              <FieldLabel htmlFor={`${thinkingId}-${key}`} className="font-normal">{label}</FieldLabel>
+            </Field>
+          ))}
+        </div>
+        <FieldDescription>{t("审核只发文本，视觉能力用于标注模型能力")}</FieldDescription>
+      </Field>
 
       {showThinking && (
-        <label className="mt-3 block">
-          <span className="mb-1 block text-[12px] font-medium text-ink-700">
-            {t("Anthropic 思考配置代际")}
-          </span>
-          <select
+        <Field className="[&_[data-slot=native-select-wrapper]]:w-full">
+          <FieldLabel htmlFor={thinkingId}>{t("Anthropic 思考配置代际")}</FieldLabel>
+          <NativeSelect
+            id={thinkingId}
             value={profile.anthropicThinking ?? "none"}
             onChange={(e) => patch({ anthropicThinking: e.target.value as AiModelProfile["anthropicThinking"] })}
-            className="w-full rounded-lg border border-ink-200 bg-surface px-2.5 py-1.5 text-[12px] text-ink-900 outline-none focus:border-brand"
           >
             {THINKING_GENERATIONS.map((gen) => (
-              <option key={gen.value} value={gen.value}>{t(gen.label)}</option>
+              <NativeSelectOption key={gen.value} value={gen.value}>{t(gen.label)}</NativeSelectOption>
             ))}
-          </select>
-          <span className="mt-1 block text-[11px] leading-snug text-ink-500">
+          </NativeSelect>
+          <FieldDescription>
             {t("同一个 thinking 写法在不同代模型上会 400：4.5 用 budget_tokens，4.6+/5.x 用 adaptive，5.5+ 只能省略字段。")}
-          </span>
-        </label>
+          </FieldDescription>
+        </Field>
       )}
 
-      <div className="mt-3">
-        <button
+      <div className="flex flex-col gap-3">
+        <Button
           type="button"
+          variant="ghost"
+          size="sm"
           onClick={() => setOpen(!open)}
           aria-expanded={open}
-          className="flex items-center gap-1 text-[12px] font-medium text-ink-700"
+          className="self-start"
         >
-          <ChevronDown size={13} className={open ? "rotate-180 transition-transform" : "transition-transform"} />
+          <ChevronDown className={open ? "rotate-180 transition-transform" : "transition-transform"} />
           {t("思考强度")}
-          <span className="font-normal text-ink-500">
+          <span className="font-normal text-muted-foreground">
             {efforts.length === 0 ? t("（未声明，按端点默认）") : `（${efforts.map((e) => e.level).join(" / ")}）`}
           </span>
-        </button>
+        </Button>
         {open && (
-          <div className="mt-2 space-y-1.5">
+          <div className="flex flex-col gap-3">
             {efforts.length > 0 && (
-              <label className="flex items-center gap-2 pb-1">
-                <span className="w-28 shrink-0 text-[11px] text-ink-600">{t("当前使用的档位")}</span>
-                <select
+              <Field orientation="horizontal" className="[&>[data-slot=native-select-wrapper]]:min-w-0 [&>[data-slot=native-select-wrapper]]:flex-1">
+                <FieldLabel htmlFor={levelId} className="w-32 shrink-0 font-normal text-muted-foreground">{t("当前使用的档位")}</FieldLabel>
+                <NativeSelect
+                  id={levelId}
                   value={activeLevel}
                   onChange={(e) => onReasoningLevel(e.target.value)}
-                  className="min-w-0 flex-1 rounded-lg border border-ink-200 bg-surface px-2 py-1 text-[12px] text-ink-900 outline-none focus:border-brand"
                 >
-                  <option value="">{t("按端点默认（不发参数）")}</option>
+                  <NativeSelectOption value="">{t("按端点默认（不发参数）")}</NativeSelectOption>
                   {efforts.map((row) => (
-                    <option key={row.level} value={row.level}>{row.level}</option>
+                    <NativeSelectOption key={row.level} value={row.level}>{row.level}</NativeSelectOption>
                   ))}
-                </select>
-              </label>
+                </NativeSelect>
+              </Field>
             )}
             {efforts.length === 0 && (
-              <p className="text-[11px] leading-snug text-ink-500">
-                {t("没有声明档位时请求不带任何思考参数，模型是否思考由端点决定。")}
-              </p>
+              <FieldContent>
+                <FieldDescription>
+                  {t("没有声明档位时请求不带任何思考参数，模型是否思考由端点决定。")}
+                </FieldDescription>
+              </FieldContent>
             )}
             {efforts.map((row, i) => (
               <EffortRow
@@ -307,9 +334,11 @@ export function ModelProfileFields({ profile, reasoningLevel, onReasoningLevel, 
                 onRemove={() => setEfforts(efforts.filter((_, at) => at !== i))}
               />
             ))}
-            <div className="flex flex-wrap gap-2 pt-1">
-              <button
+            <div className="flex flex-wrap gap-2">
+              <Button
                 type="button"
+                variant="outline"
+                size="sm"
                 onClick={() => {
                   const used = new Set(efforts.map((r) => r.level));
                   const level = DEFAULT_REASONING_LEVELS.find((l) => !used.has(l))
@@ -319,18 +348,18 @@ export function ModelProfileFields({ profile, reasoningLevel, onReasoningLevel, 
                   setEfforts([...efforts, { level, value: level === "off" ? "" : level }]);
                 }}
                 disabled={efforts.length >= REASONING_LEVELS.length}
-                className="rounded-lg border border-ink-200 px-2 py-1 text-[12px] text-ink-700 hover:border-ink-300 disabled:opacity-40"
               >
                 + {t("添加档位")}
-              </button>
+              </Button>
               {efforts.length === 0 && (
-                <button
+                <Button
                   type="button"
+                  variant="outline"
+                  size="sm"
                   onClick={() => setEfforts(DEFAULT_REASONING_LEVELS.map((l) => ({ level: l, value: l === "off" ? "" : l })))}
-                  className="rounded-lg border border-ink-200 px-2 py-1 text-[12px] text-ink-700 hover:border-ink-300"
                 >
                   {t("填入常用档位")}
-                </button>
+                </Button>
               )}
             </div>
           </div>
@@ -343,14 +372,15 @@ export function ModelProfileFields({ profile, reasoningLevel, onReasoningLevel, 
 /** 「获取可用模型」按钮；探测与展示由父组件持有，这里只管按钮态。 */
 export function FetchModelsButton({ busy, disabled, onClick }: { busy: boolean; disabled?: boolean; onClick: () => void }) {
   return (
-    <button
+    <Button
       type="button"
+      variant="outline"
+      size="sm"
       onClick={onClick}
       disabled={busy || disabled}
-      className="inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-ink-200 px-2 text-[11px] text-ink-700 hover:border-ink-300 disabled:opacity-60"
     >
-      {busy ? <Loader2 size={11} className="animate-spin" /> : <Download size={11} />}
+      {busy ? <Spinner aria-hidden /> : <Download />}
       {t("获取可用模型")}
-    </button>
+    </Button>
   );
 }

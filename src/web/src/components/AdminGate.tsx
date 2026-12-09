@@ -1,7 +1,13 @@
 import { useEffect, useState } from "react";
-import { KeyRound, Loader2, Lock, ShieldCheck } from "lucide-react";
+import { KeyRound, Lock, ShieldCheck } from "lucide-react";
 import { getToken, setToken, clearToken, verifyToken, ADMIN_AUTH_EVENT } from "../lib/auth.ts";
 import { t } from "../lib/i18n.ts";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Field, FieldError, FieldGroup } from "@/components/ui/field";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
+import { Spinner } from "@/components/ui/spinner";
 
 /**
  * 管理区登录门：拦在 #/admin/* 前面。
@@ -49,29 +55,33 @@ export function AdminGate({
   }, [onAuthChange]);
 
   if (!entryAllowed) {
-    return <div role="alert" className="panel mx-auto max-w-sm p-6 text-[13px] leading-relaxed text-ink-600">{t("此域名不开放管理登录，请从站长配置的专用管理入口访问。普通登录与个人推送不受影响。")}</div>;
+    return <Alert className="mx-auto max-w-sm">
+      <Lock />
+      <AlertDescription>{t("此域名不开放管理登录，请从站长配置的专用管理入口访问。普通登录与个人推送不受影响。")}</AlertDescription>
+    </Alert>;
   }
   if (!authChecked) return null;
   if (!protectedMode || authed) {
     return (
-      <div className="space-y-3">
+      <div className="flex flex-col gap-6">
         {protectedMode && (
-          <div className="panel flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
-            <span className="inline-flex items-center gap-1.5 text-[12px] text-ink-600">
-              <ShieldCheck size={13} className="text-deal" /> {t("已登录管理区")}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-4 py-2 text-card-foreground">
+            <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+              <ShieldCheck className="size-4 text-deal" /> {t("已登录管理区")}
             </span>
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="sm"
               onClick={() => {
                 clearToken();
                 setAuthed(false);
                 onAuthChange?.(false);
                 setInput("");
               }}
-              className="text-[12px] font-medium text-accent hover:underline"
             >
               {t("退出登录")}
-            </button>
+            </Button>
           </div>
         )}
         {children}
@@ -80,67 +90,71 @@ export function AdminGate({
   }
 
   return (
-    <div className="w-full max-w-md">
-      <div className="panel space-y-4 p-6">
-        <div className="flex items-center gap-2">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-subtle text-accent">
-            <Lock size={17} />
+    <div className="w-full max-w-sm">
+      <Card>
+        <CardHeader>
+          <div className="mb-2 flex size-10 items-center justify-center rounded-lg bg-muted text-primary">
+            <Lock className="size-5" />
           </div>
-          <div>
-            <h2 className="text-[14px] font-semibold text-ink-900">{t("管理区需要密码")}</h2>
-            <p className="flex items-center gap-1 text-[12px] text-ink-500">{t("在 .env 里设置的")} <code className="rounded bg-ink-100 px-1.5 py-0.5 font-mono text-[11px] text-ink-700">ADMIN_TOKEN</code></p>
-          </div>
-        </div>
+          <CardTitle className="text-xl">{t("管理区需要密码")}</CardTitle>
+          <CardDescription className="flex items-center gap-1">{t("在 .env 里设置的")} <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">ADMIN_TOKEN</code></CardDescription>
+        </CardHeader>
 
-        <form
-          className="space-y-2"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            const v = input.trim();
-            if (!v) return;
-            setChecking(true);
-            setError("");
-            try {
-              if (await verifyToken(v)) {
-                setToken(v);
-                setAuthed(true);
-                onAuthChange?.(true);
-              } else {
-                setError(t("密码不对"));
+        <CardContent>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const v = input.trim();
+              if (!v) return;
+              setChecking(true);
+              setError("");
+              try {
+                if (await verifyToken(v)) {
+                  setToken(v);
+                  setAuthed(true);
+                  onAuthChange?.(true);
+                } else {
+                  setError(t("密码不对"));
+                }
+              } catch {
+                setError(t("无法连接服务端"));
+              } finally {
+                setChecking(false);
               }
-            } catch {
-              setError(t("无法连接服务端"));
-            } finally {
-              setChecking(false);
-            }
-          }}
-        >
-          <div className="relative">
-            <KeyRound size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-400" />
-            <input
-              type="password"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder={t("管理密码")}
-              autoFocus
-              className="w-full rounded-lg border border-ink-200 bg-surface py-2 pl-8 pr-2.5 text-[13px] text-ink-900 outline-none focus:border-brand"
-            />
-          </div>
-          {error && <p className="text-[12px] text-alert">{error}</p>}
-          <button
-            type="submit"
-            disabled={checking || !input.trim()}
-            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-solid px-3 py-2 text-[13px] font-medium text-on-solid hover:bg-solid-hover disabled:bg-ink-200 disabled:text-ink-500 disabled:hover:bg-ink-200"
+            }}
           >
-            {checking ? <Loader2 size={14} className="animate-spin" /> : <ShieldCheck size={14} />}
-            {t("进入管理区")}
-          </button>
-        </form>
+            <FieldGroup className="gap-4">
+              <Field>
+                <InputGroup>
+                  <InputGroupInput
+                    type="password"
+                    value={input}
+                    onChange={(e) => setInput(e.target.value)}
+                    placeholder={t("管理密码")}
+                    autoFocus
+                  />
+                  <InputGroupAddon><KeyRound /></InputGroupAddon>
+                </InputGroup>
+                {error && <FieldError>{error}</FieldError>}
+              </Field>
+              <Button
+                type="submit"
+                disabled={checking || !input.trim()}
+                className="w-full"
+              >
+                {checking ? <Spinner /> : <ShieldCheck />}
+                {t("进入管理区")}
+              </Button>
+            </FieldGroup>
+          </form>
+        </CardContent>
 
-        <p className="text-[12px] leading-relaxed text-ink-500">
-          {t("凭据仅保存在当前标签页；关闭后不会继续保存。资源流和每日精选无需管理密码。")}
-        </p>
-      </div>
+        <CardFooter>
+          <p className="text-sm text-muted-foreground">
+            {t("凭据仅保存在当前标签页；关闭后不会继续保存。资源流和每日精选无需管理密码。")}
+          </p>
+        </CardFooter>
+      </Card>
     </div>
   );
 }

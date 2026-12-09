@@ -1,7 +1,20 @@
 import { useEffect, useState } from "react";
 import { Copy, Download, Pencil, Plug, Plus, Save, Store, Trash2, X } from "lucide-react";
 import { ExternalStore } from "./ExternalStore.tsx";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
 import { t } from "../lib/i18n.ts";
+
+const JSON_AREA = "field-sizing-fixed min-h-0 resize-y font-mono";
+const CODE = "rounded bg-muted px-1 py-0.5 font-mono text-xs";
 
 type Row = { id: string; label: string; builtin: boolean; enabled: boolean; config: Record<string, unknown> };
 
@@ -184,295 +197,296 @@ export function ExternalProvidersPanel() {
     }
   }
 
+
   return (
-    <div className="space-y-4">
-      <div className="flex items-center gap-1 rounded-lg border border-ink-200 bg-canvas p-0.5 text-[12px]">
-        <button
-          type="button"
-          onClick={() => setView("store")}
-          className={
-            "inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition-colors " +
-            (view === "store" ? "bg-surface text-accent shadow-sm" : "text-ink-600 hover:text-ink-950")
-          }
-        >
-          <Store size={13} />
-          {t("插件商店")}
-        </button>
-        <button
-          type="button"
-          onClick={() => setView("installed")}
-          className={
-            "inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition-colors " +
-            (view === "installed" ? "bg-surface text-accent shadow-sm" : "text-ink-600 hover:text-ink-950")
-          }
-        >
-          <Plug size={13} />
-          {t("已安装 ({n})", { n: rows?.length ?? 0 })}
-        </button>
-      </div>
+    <div className="flex flex-col gap-6">
+      <Tabs
+        value={view}
+        onValueChange={(v) => { if (v === "store" || v === "installed") setView(v); }}
+      >
+        <TabsList>
+          <TabsTrigger value="store">
+            <Store />
+            {t("插件商店")}
+          </TabsTrigger>
+          <TabsTrigger value="installed">
+            <Plug />
+            {t("已安装 ({n})", { n: rows?.length ?? 0 })}
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
 
       {view === "store" ? (
-        <div className="panel p-4">
-          <ExternalStore onInstalled={() => void load()} />
-        </div>
+        <ExternalStore onInstalled={() => void load()} />
       ) : (
       <>
-      <div className="panel overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-100 px-4 py-3">
-          <div>
-            <h3 className="text-[14px] font-semibold text-ink-950">{t("外部检索源")}</h3>
-            <p className="mt-0.5 text-[11px] leading-4 text-ink-400">
-              {t("只服务搜索框右侧的「外部检索」抽屉：结果不入库、不进时间线、不推送。")}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("外部检索源")}</CardTitle>
+          <CardDescription>
+            {t("只服务搜索框右侧的「外部检索」抽屉：结果不入库、不进时间线、不推送。")}
+          </CardDescription>
+          <CardAction className="flex flex-wrap justify-end gap-2">
+            <Button
               type="button"
+              variant={adding ? "secondary" : "outline"}
+              size="sm"
               onClick={() => {
                 setAdding((v) => !v);
                 setSharing(false);
                 setEditing(null);
                 setError(null);
               }}
-              className="inline-flex items-center gap-1 rounded-md border border-ink-200 bg-surface px-2.5 py-1.5 text-[12px] font-medium text-ink-700 transition-colors hover:border-accent hover:text-accent"
             >
-              <Plus size={13} />
+              <Plus />
               {t("新增源")}
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              variant={sharing ? "secondary" : "outline"}
+              size="sm"
               onClick={() => {
                 setSharing((v) => !v);
                 setAdding(false);
                 setEditing(null);
                 setShareResult(null);
               }}
-              className="inline-flex items-center gap-1 rounded-md border border-ink-200 bg-surface px-2.5 py-1.5 text-[12px] font-medium text-ink-700 transition-colors hover:border-accent hover:text-accent"
             >
-              <Download size={13} />
+              <Download />
               {t("导入")}
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               onClick={() => void copyAll()}
-              className="inline-flex items-center gap-1 rounded-md border border-ink-200 bg-surface px-2.5 py-1.5 text-[12px] font-medium text-ink-700 transition-colors hover:border-accent hover:text-accent"
             >
-              <Copy size={13} />
+              <Copy />
               {copied === "__all__" ? t("已复制") : t("导出全部")}
-            </button>
-          </div>
-        </div>
+            </Button>
+          </CardAction>
+        </CardHeader>
 
-        {sharing ? (
-          <div className="space-y-2 border-b border-ink-100 bg-canvas px-4 py-3">
-            <label className="flex flex-col gap-1 text-[11px] text-ink-500">
-              {t("粘贴源定义 JSON（单源，或 {sources:[...]} 索引）")}
-              <textarea
-                value={shareText}
-                onChange={(e) => setShareText(e.target.value)}
-                spellCheck={false}
-                rows={5}
-                placeholder={'{\n  "id": "my-pan-search",\n  "label": "我的网盘搜索",\n  "url": "https://example.com/api?q={{query}}",\n  "listPath": "data.list",\n  "fieldMap": { "title": "name", "url": "link" }\n}'}
-                className="w-full resize-y rounded-md border border-ink-200 bg-surface px-2 py-1.5 font-mono text-[11px] leading-5 text-ink-950 outline-none focus:border-accent"
-              />
-            </label>
-            <div className="flex flex-wrap items-end gap-2">
-              <label className="flex min-w-0 flex-1 flex-col gap-1 text-[11px] text-ink-500">
-                {t("或者填一个索引地址（https://…/sources.json），二选一")}
-                <input
-                  value={shareUrl}
-                  onChange={(e) => setShareUrl(e.target.value)}
-                  placeholder="https://raw.githubusercontent.com/<你>/<仓库>/main/sources.json"
-                  className="h-7 w-full rounded-md border border-ink-200 bg-surface px-2 font-mono text-[11px] text-ink-950 outline-none focus:border-accent"
+        <CardContent className="flex flex-col gap-4">
+          {sharing ? (
+            <FieldGroup className="gap-4 rounded-lg border bg-muted/50 p-4">
+              <Field>
+                <FieldLabel htmlFor="ext-share-text">{t("粘贴源定义 JSON（单源，或 {sources:[...]} 索引）")}</FieldLabel>
+                <Textarea
+                  id="ext-share-text"
+                  value={shareText}
+                  onChange={(e) => setShareText(e.target.value)}
+                  spellCheck={false}
+                  rows={5}
+                  placeholder={'{\n  "id": "my-pan-search",\n  "label": "我的网盘搜索",\n  "url": "https://example.com/api?q={{query}}",\n  "listPath": "data.list",\n  "fieldMap": { "title": "name", "url": "link" }\n}'}
+                  className={JSON_AREA}
                 />
-              </label>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void doImport()}
-                className="inline-flex items-center gap-1 rounded-md border border-accent bg-accent/10 px-2.5 py-1.5 text-[12px] font-medium text-accent disabled:opacity-50"
-              >
-                <Download size={13} />
-                {t("导入")}
-              </button>
-            </div>
-            {shareResult ? <p className="text-[11px] text-ink-600">{shareResult}</p> : null}
-            <p className="text-[11px] text-ink-400">
-              {t("内置插件（searchgal / pansou / searxng）不能通过导入覆盖，它们的实现在代码里。导出的 JSON 会自动清空 token 与鉴权 header。")}
-            </p>
-          </div>
-        ) : null}
-
-        {adding ? (
-          <div className="space-y-2 border-b border-ink-100 bg-canvas px-4 py-3">
-            <div className="flex flex-wrap items-end gap-2">
-              <label className="flex flex-col gap-1 text-[11px] text-ink-500">
-                {t("id（唯一，小写字母/数字/-/_）")}
-                <input
-                  value={newId}
-                  onChange={(e) => setNewId(e.target.value)}
-                  placeholder="my-pan-search"
-                  className="h-7 w-48 rounded-md border border-ink-200 bg-surface px-2 text-[12px] text-ink-950 outline-none focus:border-accent"
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-[11px] text-ink-500">
-                {t("显示名称")}
-                <input
-                  value={newLabel}
-                  onChange={(e) => setNewLabel(e.target.value)}
-                  placeholder={t("我的网盘搜索")}
-                  className="h-7 w-48 rounded-md border border-ink-200 bg-surface px-2 text-[12px] text-ink-950 outline-none focus:border-accent"
-                />
-              </label>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void create()}
-                className="inline-flex items-center gap-1 rounded-md border border-accent bg-accent/10 px-2.5 py-1.5 text-[12px] font-medium text-accent disabled:opacity-50"
-              >
-                <Save size={13} />
-                {t("创建并继续编辑配置")}
-              </button>
-            </div>
-            <p className="text-[11px] text-ink-400">
-              {t("创建后会在列表里出现，点「编辑」填接口地址与字段映射。配置里的 header 会原样发给该域名，注意不要泄露无关 token。")}
-            </p>
-          </div>
-        ) : null}
-
-        {error ? (
-          <div className="border-b border-ink-100 bg-red-50 px-4 py-2 text-[11px] text-red-700">{error}</div>
-        ) : null}
-
-        {rows === null ? (
-          <p className="px-4 py-6 text-center text-[11px] text-ink-400">{t("加载中…")}</p>
-        ) : rows.length === 0 ? (
-          <p className="px-4 py-6 text-center text-[11px] text-ink-400">{t("还没有外部检索源")}</p>
-        ) : (
-          <ul className="divide-y divide-ink-100">
-            {rows.map((row) => (
-              <li key={row.id} className="px-4 py-2.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={row.enabled}
-                    disabled={busy}
-                    onChange={() => void toggle(row)}
-                    aria-label={t("启用 {name}", { name: row.label })}
-                    className="size-3.5 accent-[var(--color-accent)]"
+              </Field>
+              <div className="flex flex-wrap items-end gap-2">
+                <Field className="min-w-0 flex-1">
+                  <FieldLabel htmlFor="ext-share-url">{t("或者填一个索引地址（https://…/sources.json），二选一")}</FieldLabel>
+                  <Input
+                    id="ext-share-url"
+                    value={shareUrl}
+                    onChange={(e) => setShareUrl(e.target.value)}
+                    placeholder="https://raw.githubusercontent.com/<你>/<仓库>/main/sources.json"
+                    className="font-mono"
                   />
-                  <span className={"text-[12px] font-medium " + (row.enabled ? "text-ink-950" : "text-ink-400")}>
-                    {row.label}
-                  </span>
-                  <code className="rounded bg-ink-100 px-1 py-px font-mono text-[11px] text-ink-500">{row.id}</code>
-                  {row.builtin ? (
-                    <span className="rounded bg-ink-100 px-1 py-px text-[10px] text-ink-500">{t("内置")}</span>
-                  ) : (
-                    <span className="rounded bg-accent/10 px-1 py-px text-[10px] text-accent">{t("自定义")}</span>
-                  )}
-                  <span className="ml-auto flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => startEdit(row)}
-                      className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-[11px] text-ink-500 hover:bg-ink-100 hover:text-ink-700"
-                    >
-                      <Pencil size={12} />
-                      {t("编辑")}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void copyOne(row)}
-                      className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-[11px] text-ink-500 hover:bg-ink-100 hover:text-ink-700"
-                      title={t("复制该源的分享 JSON（不含凭据）")}
-                    >
-                      <Copy size={12} />
-                      {copied === row.id ? t("已复制") : t("复制")}
-                    </button>
-                    {row.builtin ? null : (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void remove(row)}
-                        className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-[11px] text-ink-500 hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
-                      >
-                        <Trash2 size={12} />
-                        {t("删除")}
-                      </button>
+                </Field>
+                <Button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void doImport()}
+                >
+                  <Download />
+                  {t("导入")}
+                </Button>
+              </div>
+              {shareResult ? <p role="status" className="text-sm">{shareResult}</p> : null}
+              <FieldDescription>
+                {t("内置插件（searchgal / pansou / searxng）不能通过导入覆盖，它们的实现在代码里。导出的 JSON 会自动清空 token 与鉴权 header。")}
+              </FieldDescription>
+            </FieldGroup>
+          ) : null}
+
+          {adding ? (
+            <FieldGroup className="gap-4 rounded-lg border bg-muted/50 p-4">
+              <div className="flex flex-wrap items-end gap-4">
+                <Field className="w-56">
+                  <FieldLabel htmlFor="ext-new-id">{t("id（唯一，小写字母/数字/-/_）")}</FieldLabel>
+                  <Input
+                    id="ext-new-id"
+                    value={newId}
+                    onChange={(e) => setNewId(e.target.value)}
+                    placeholder="my-pan-search"
+                  />
+                </Field>
+                <Field className="w-56">
+                  <FieldLabel htmlFor="ext-new-label">{t("显示名称")}</FieldLabel>
+                  <Input
+                    id="ext-new-label"
+                    value={newLabel}
+                    onChange={(e) => setNewLabel(e.target.value)}
+                    placeholder={t("我的网盘搜索")}
+                  />
+                </Field>
+                <Button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void create()}
+                >
+                  <Save />
+                  {t("创建并继续编辑配置")}
+                </Button>
+              </div>
+              <FieldDescription>
+                {t("创建后会在列表里出现，点「编辑」填接口地址与字段映射。配置里的 header 会原样发给该域名，注意不要泄露无关 token。")}
+              </FieldDescription>
+            </FieldGroup>
+          ) : null}
+
+          {error ? (
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          ) : null}
+
+          {rows === null ? (
+            <p className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground"><Spinner />{t("加载中…")}</p>
+          ) : rows.length === 0 ? (
+            <p className="rounded-lg border border-dashed py-6 text-center text-sm text-muted-foreground">{t("还没有外部检索源")}</p>
+          ) : (
+            <ul className="divide-y rounded-lg border">
+              {rows.map((row) => (
+                <li key={row.id} className="flex flex-col gap-3 px-4 py-3">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Checkbox
+                      checked={row.enabled}
+                      disabled={busy}
+                      onCheckedChange={() => void toggle(row)}
+                      aria-label={t("启用 {name}", { name: row.label })}
+                    />
+                    <span className={"text-sm font-medium " + (row.enabled ? "" : "text-muted-foreground")}>
+                      {row.label}
+                    </span>
+                    <code className={CODE + " text-muted-foreground"}>{row.id}</code>
+                    {row.builtin ? (
+                      <Badge variant="secondary">{t("内置")}</Badge>
+                    ) : (
+                      <Badge variant="brand">{t("自定义")}</Badge>
                     )}
-                  </span>
-                </div>
-
-                {editing === row.id ? (
-                  <div className="mt-2 space-y-2 rounded-md border border-ink-200 bg-canvas p-2.5">
-                    <label className="flex flex-col gap-1 text-[11px] text-ink-500">
-                      {t("显示名称")}
-                      <input
-                        value={editLabel}
-                        onChange={(e) => setEditLabel(e.target.value)}
-                        className="h-7 w-64 rounded-md border border-ink-200 bg-surface px-2 text-[12px] text-ink-950 outline-none focus:border-accent"
-                      />
-                    </label>
-                    <label className="flex flex-col gap-1 text-[11px] text-ink-500">
-                      {t("配置 JSON")}
-                      <textarea
-                        value={editJson}
-                        onChange={(e) => setEditJson(e.target.value)}
-                        spellCheck={false}
-                        rows={row.builtin ? 5 : 9}
-                        className="w-full resize-y rounded-md border border-ink-200 bg-surface px-2 py-1.5 font-mono text-[11px] leading-5 text-ink-950 outline-none focus:border-accent"
-                      />
-                      {row.builtin ? (
-                        <span className="text-[10px] text-ink-400">
-                          {t("内置插件支持 baseUrl / perSite / timeoutMs / fallbacks。改完立刻生效，缓存 6 小时过期。")}
-                        </span>
-                      ) : null}
-                    </label>
-                    <div className="flex items-center gap-1.5">
-                      <button
+                    <span className="ml-auto flex items-center gap-1">
+                      <Button
                         type="button"
-                        disabled={busy}
-                        onClick={() => void saveEdit(row)}
-                        className="inline-flex items-center gap-1 rounded-md border border-accent bg-accent/10 px-2.5 py-1 text-[11px] font-medium text-accent disabled:opacity-50"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => startEdit(row)}
                       >
-                        <Save size={12} />
-                        {t("保存")}
-                      </button>
-                      <button
+                        <Pencil />
+                        {t("编辑")}
+                      </Button>
+                      <Button
                         type="button"
-                        onClick={() => {
-                          setEditing(null);
-                          setError(null);
-                        }}
-                        className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-ink-500 hover:bg-ink-100"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => void copyOne(row)}
+                        title={t("复制该源的分享 JSON（不含凭据）")}
                       >
-                        <X size={12} />
-                        {t("取消")}
-                      </button>
-                    </div>
+                        <Copy />
+                        {copied === row.id ? t("已复制") : t("复制")}
+                      </Button>
+                      {row.builtin ? null : (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => void remove(row)}
+                          className="text-destructive hover:text-destructive"
+                        >
+                          <Trash2 />
+                          {t("删除")}
+                        </Button>
+                      )}
+                    </span>
                   </div>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
 
-      <div className="panel space-y-1.5 p-4 text-[11px] leading-5 text-ink-500">
-        <p>
-          {t("配置式插件的字段：")}
-          <code className="rounded bg-ink-100 px-1 font-mono">url</code> {t("（用 {{query}} 占位，必填）· ")}
-          <code className="rounded bg-ink-100 px-1 font-mono">method</code> ·{" "}
-          <code className="rounded bg-ink-100 px-1 font-mono">headers</code> ·{" "}
-          <code className="rounded bg-ink-100 px-1 font-mono">body</code> ·{" "}
-          <code className="rounded bg-ink-100 px-1 font-mono">listPath</code>{" "}
-          {t("（结果数组的点路径，留空会自动找第一个对象数组）· ")}
-          <code className="rounded bg-ink-100 px-1 font-mono">fieldMap</code>{" "}
-          {t("（title/url/summary/imageUrl/publishedAt/extractCode/size/tags 的字段名）")}
-        </p>
-        <p className="text-ink-400">
-          {t("只吃 JSON 响应；需要 SSE、POST 表单或解析 HTML 的源得写成代码插件（src/server/external/）。")}
-        </p>
-      </div>
+                  {editing === row.id ? (
+                    <FieldGroup className="gap-4 rounded-lg border bg-muted/50 p-4">
+                      <Field className="max-w-sm">
+                        <FieldLabel htmlFor={"ext-edit-label-" + row.id}>{t("显示名称")}</FieldLabel>
+                        <Input
+                          id={"ext-edit-label-" + row.id}
+                          value={editLabel}
+                          onChange={(e) => setEditLabel(e.target.value)}
+                        />
+                      </Field>
+                      <Field>
+                        <FieldLabel htmlFor={"ext-edit-json-" + row.id}>{t("配置 JSON")}</FieldLabel>
+                        <Textarea
+                          id={"ext-edit-json-" + row.id}
+                          value={editJson}
+                          onChange={(e) => setEditJson(e.target.value)}
+                          spellCheck={false}
+                          rows={row.builtin ? 5 : 9}
+                          className={JSON_AREA}
+                        />
+                        {row.builtin ? (
+                          <FieldDescription>
+                            {t("内置插件支持 baseUrl / perSite / timeoutMs / fallbacks。改完立刻生效，缓存 6 小时过期。")}
+                          </FieldDescription>
+                        ) : null}
+                      </Field>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => void saveEdit(row)}
+                        >
+                          <Save />
+                          {t("保存")}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            setEditing(null);
+                            setError(null);
+                          }}
+                        >
+                          <X />
+                          {t("取消")}
+                        </Button>
+                      </div>
+                    </FieldGroup>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+
+      <Alert>
+        <AlertDescription className="block">
+          <p>
+            {t("配置式插件的字段：")}
+            <code className={CODE}>url</code> {t("（用 {{query}} 占位，必填）· ")}
+            <code className={CODE}>method</code> ·{" "}
+            <code className={CODE}>headers</code> ·{" "}
+            <code className={CODE}>body</code> ·{" "}
+            <code className={CODE}>listPath</code>{" "}
+            {t("（结果数组的点路径，留空会自动找第一个对象数组）· ")}
+            <code className={CODE}>fieldMap</code>{" "}
+            {t("（title/url/summary/imageUrl/publishedAt/extractCode/size/tags 的字段名）")}
+          </p>
+          <p className="mt-2">
+            {t("只吃 JSON 响应；需要 SSE、POST 表单或解析 HTML 的源得写成代码插件（src/server/external/）。")}
+          </p>
+        </AlertDescription>
+      </Alert>
       </>
       )}
     </div>

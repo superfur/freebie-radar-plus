@@ -4,6 +4,7 @@ import { App } from "./App.tsx";
 import { installAuthFetch } from "./lib/auth.ts";
 import { applyDocumentLang, t } from "./lib/i18n.ts";
 import { initTheme } from "./lib/theme.ts";
+import { Toaster } from "@/components/ui/sonner";
 import "./styles.css";
 
 // 所有请求自动带上管理密码（若已登录）
@@ -18,5 +19,6 @@ document.title = t("资源雷达 · Resource Radar");
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App />
+    <Toaster position="bottom-center" />
   </StrictMode>,
 );

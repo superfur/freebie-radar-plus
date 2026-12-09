@@ -1,4 +1,4 @@
-import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Activity,
   AlignJustify,
@@ -7,16 +7,16 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  CircleAlert,
   Download,
   EyeOff,
+  Info,
   Lock,
   LayoutGrid,
-  Loader2,
   Radar,
   RefreshCw,
   Search,
   ShieldBan,
-  RotateCcw,
   SlidersHorizontal,
   Sparkles,
   FolderOpen,
@@ -24,7 +24,6 @@ import {
   X,
   Zap,
   Code,
-  CheckCheck,
   Flame,
   Globe,
   Newspaper,
@@ -34,10 +33,47 @@ import {
   Globe2,
   Github,
   BookOpen,
-  MoreHorizontal,
   LogOut,
   Flag,
 } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Badge } from "@/components/ui/badge";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Toggle } from "@/components/ui/toggle";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Spinner } from "@/components/ui/spinner";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
+import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
+import { Kbd } from "@/components/ui/kbd";
+import { Separator } from "@/components/ui/separator";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuAction,
+  SidebarMenuBadge,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
+  SidebarProvider,
+  SidebarRail,
+  SidebarTrigger,
+  useSidebar,
+} from "@/components/ui/sidebar";
 import { CompactRow, ItemCard, ItemDetailDrawer, QuickBlockModal } from "./components/ItemView.tsx";
 import { AdminGate } from "./components/AdminGate.tsx";
 import { LangSwitch } from "./components/LangSwitch.tsx";
@@ -47,7 +83,6 @@ import { FeedViewSwitch } from "./components/FeedViewSwitch.tsx";
 import { SearchPage } from "./components/SearchPage.tsx";
 import { FeedToolbar } from "./components/FeedToolbar.tsx";
 import { ActiveFilters, type FilterKey } from "./components/ActiveFilters.tsx";
-import { SourcePanel } from "./components/SourcePanel.tsx";
 import { ADMIN_AUTH_EVENT, getToken } from "./lib/auth.ts";
 import { t } from "./lib/i18n.ts";
 import { DEFAULT_FEED_STATE, buildFeedQuery, buildStatsQuery, countAdditionalFilters, feedItemsUrl, feedPolicyLabels, feedStateReady, filtersAfterPresetSwitch, inheritedFilterLabels, personalizeQueryFlag, personalStateAvailable, personalStateWritePath, presetAfterSave, readFeedState, requestPreset, resyncPreset, shouldResyncUrl, tabChannels, writeFeedSearch, type FeedState } from "./lib/feedQuery.ts";
@@ -230,16 +265,6 @@ async function fetchChannelsBounded(signal?: AbortSignal): Promise<ChannelsPaylo
   }
 }
 
-function Toast({ message }: { message: string | null }) {
-  if (!message) return null;
-  return (
-    <div role="status" aria-live="polite" className="toast-enter fixed bottom-6 left-1/2 z-[60] flex -translate-x-1/2 items-center gap-2 rounded-lg border border-ink-700 bg-solid px-3.5 py-2 text-[12px] font-medium text-on-solid shadow-lg">
-      <Bell size={14} className="text-ink-300" />
-      {message}
-    </div>
-  );
-}
-
 type Preset = { key: string; label: string; icon: typeof Sparkles };
 
 /**
@@ -273,11 +298,25 @@ const SECONDARY_VIEWS: Preset[] = [
   { key: "review", label: t("待复核"), icon: Flag },
 ];
 
-// 主仓库地址：顶栏 GitHub 图标跳这里
+// 主仓库地址：侧栏 GitHub 图标跳这里
 const REPO_URL = "https://github.com/ZiChuanLan/freebie-radar";
-// 移动端顶栏图标按钮统一尺寸，5 个并排也不挤
-const ICON_BTN =
-  "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-ink-200 bg-surface text-ink-600 transition-colors hover:bg-ink-100 hover:text-ink-950";
+
+/**
+ * 移动端侧栏是 Sheet：点了带 `data-close-sidebar` 的导航/动作按钮（或在带 `data-close-sidebar-enter`
+ * 的搜索框里回车）后收起，让用户直接看到结果。用 `display: contents` 包一层，不影响侧栏的 flex 布局。
+ */
+function SidebarDismiss({ children }: { children: ReactNode }) {
+  const { isMobile, setOpenMobile } = useSidebar();
+  return (
+    <div
+      className="contents"
+      onClick={(event) => { if (isMobile && (event.target as HTMLElement).closest("[data-close-sidebar]")) setOpenMobile(false); }}
+      onKeyDown={(event) => { if (isMobile && event.key === "Enter" && (event.target as HTMLElement).closest("[data-close-sidebar-enter]")) setOpenMobile(false); }}
+    >
+      {children}
+    </div>
+  );
+}
 const ADMIN_TABS = new Set<Tab>(["rules", "push", "ai", "ops", "site"]);
 const ADMIN_ENTRIES = [
   { key: "rules" as const, label: t("订阅与屏蔽"), desc: t("关键词订阅、屏蔽词防火墙"), icon: ShieldBan },
@@ -311,8 +350,6 @@ export function App() {
   // 合并组展开：记录展开的条目 id 与其同福利的其他来源
   const [relatedOpen, setRelatedOpen] = useState<number | null>(null);
   const [relatedMap, setRelatedMap] = useState<Record<number, (Item & { sourceName?: string })[]>>({});
-  const [toast, setToast] = useState<string | null>(null);
-  const toastTimer = useRef<number | null>(null);
   const mobileNavRef = useRef<HTMLElement | null>(null);
   const channelRef = useRef<HTMLDivElement | null>(null);
   const [channelScroll, setChannelScroll] = useState({ left: false, right: false });
@@ -333,7 +370,7 @@ export function App() {
         if (alive && Array.isArray(d.items)) setRelatedMap((m) => ({ ...m, [id]: d.items! }));
       })
       .catch(() => {
-        if (alive) { setRelatedOpen(null); setToast(t("关联来源加载失败，请稍后重试")); }
+        if (alive) { setRelatedOpen(null); toast(t("关联来源加载失败，请稍后重试")); }
       });
     return () => { alive = false; };
   }, [relatedOpen, relatedMap]);
@@ -583,11 +620,11 @@ export function App() {
   const logout = useCallback(async () => {
     try {
       const response = await fetch("/api/auth/logout", { method: "POST" });
-      if (!response.ok) { setToast(t("退出失败，请重试")); return; }
+      if (!response.ok) { toast(t("退出失败，请重试")); return; }
       setTab("feed");
       setDetail(null);
       boot.reload();
-    } catch { setToast(t("网络异常，退出未完成，请重试")); }
+    } catch { toast(t("网络异常，退出未完成，请重试")); }
   }, [boot]);
 
   const [search, setSearch] = useState(initialFeed.search);
@@ -663,9 +700,7 @@ export function App() {
     return () => window.removeEventListener("keydown", onSlash);
   }, []);
   const notify = useCallback((msg: string) => {
-    setToast(msg);
-    if (toastTimer.current) window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(null), 1900);
+    toast(msg, { duration: 1900 });
   }, []);
 
   const copyCode = useCallback(
@@ -1155,394 +1190,391 @@ export function App() {
   const exportUrl = feedReady ? "/api/export?format=md&" + query.replace(/limit=\d+/, "limit=300") : null;
 
 
-  // 说明/RSS 入口：桌面侧栏与移动端品牌行共用同一份按钮，避免复制两份标记
-  const helpRssNode = (
-    <>
-      <button
-        type="button"
-        onClick={() => setWelcomeOpen(true)}
-        className={ICON_BTN}
-        title={t("站点说明与使用提示")}
-      >
-        <BookOpen size={14} />
-      </button>
-      <button
-        type="button"
-        onClick={() => setRssOpen(true)}
-        data-tour="rss"
-        className={ICON_BTN}
-        title={t("RSS 订阅地址")}
-      >
-        <Globe2 size={14} />
-      </button>
-    </>
-  );
-
-  // 主仓库入口：GitHub 图标，移动端品牌行与桌面侧栏都用它
-  const githubNode = (
-    <a
-      href={REPO_URL}
-      target="_blank"
-      rel="noreferrer"
-      className={ICON_BTN + " repo-link"}
-      title={t("主仓库 · GitHub")}
-      aria-label={t("GitHub 主仓库")}
-    >
-      <Github size={14} />
-    </a>
-  );
-
-  // 界面语言与主题：桌面侧栏第二行与移动端品牌行各放一个
-  const langNode = <LangSwitch className={ICON_BTN} />;
-  const themeNode = <ThemeSwitch className={ICON_BTN} />;
-
-  // 账号态：移动端放进导航行右侧，桌面端留在侧栏第二行
+  // 账号态：侧栏底部（移动端在侧栏 Sheet 里）
+  const accountKind = me ? (me.linuxdoId === null ? t("本地账号") : me.linuxdoId < 0 ? "GitHub" : t("LINUX DO 信任等级 {level}", { level: me.trustLevel })) : "";
   const accountNode = me ? (
-    <div className="flex min-w-0 items-center gap-1">
-      <button type="button" onClick={() => handleTab("me")} aria-label={t("打开个人中心")} title={t("个人中心与推送渠道")} className="flex min-w-0 items-center gap-1 rounded hover:bg-ink-100">
-      {me.avatarUrl ? (
-        <img src={me.avatarUrl} alt="" className="h-6 w-6 shrink-0 rounded-full border border-ink-200" />
-      ) : (
-        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ink-100 text-[11px] font-semibold text-ink-600">
-          {(me.name ?? me.username).slice(0, 1).toUpperCase()}
-        </span>
-      )}
-      <span
-        className="hidden min-w-0 truncate text-[12px] font-medium text-ink-800 sm:inline"
-        title={`${me.name ?? me.username} · ${me.linuxdoId === null ? t("本地账号") : me.linuxdoId < 0 ? "GitHub" : t("LINUX DO 信任等级 {level}", { level: me.trustLevel })}`}
-      >
-        {me.name ?? me.username}
-      </span>
-      </button>
-      <button
-        type="button"
-        onClick={() => void logout()}
-        className="shrink-0 rounded p-1 text-ink-400 hover:bg-ink-100 hover:text-ink-900"
-        title={t("退出登录")}
-      >
-        <LogOut size={12} />
-      </button>
-    </div>
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <SidebarMenuButton size="lg" onClick={() => handleTab("me")} aria-label={t("打开个人中心")} title={t("个人中心与推送渠道")} data-close-sidebar="">
+          <Avatar>
+            {me.avatarUrl && <AvatarImage src={me.avatarUrl} alt="" />}
+            <AvatarFallback>{(me.name ?? me.username).slice(0, 1).toUpperCase()}</AvatarFallback>
+          </Avatar>
+          <div className="grid min-w-0 flex-1 text-left text-sm leading-tight" title={`${me.name ?? me.username} · ${accountKind}`}>
+            <span className="truncate font-medium">{me.name ?? me.username}</span>
+            <span className="truncate text-xs text-muted-foreground">{accountKind}</span>
+          </div>
+        </SidebarMenuButton>
+        <SidebarMenuAction onClick={() => void logout()} title={t("退出登录")} aria-label={t("退出登录")}>
+          <LogOut />
+        </SidebarMenuAction>
+      </SidebarMenuItem>
+    </SidebarMenu>
   ) : bootData?.loginEnabled ? (
-    <button
+    <Button
       type="button"
+      size="sm"
+      className="w-full"
+      data-close-sidebar=""
       onClick={() => {
         setAuthHash(null);
         setAuthOpen(true);
       }}
-      className="inline-flex shrink-0 items-center gap-1 rounded-md bg-solid px-2 py-1 text-[12px] font-medium whitespace-nowrap text-on-solid hover:bg-solid-hover"
       title={t("用 LINUX DO 登录")}
     >
-      <User size={12} /> {t("登录")}
-    </button>
+      <User /> {t("登录")}
+    </Button>
   ) : null;
 
-  // 快捷视图 + 数据源树：桌面在侧栏常驻，移动端折进「筛选」面板里
-  const sourcePanelNode = (
-    <SourcePanel
-      views={SECONDARY_VIEWS.filter((view) => view.key !== "review" || adminReady)}
-      preset={preset}
-      onPickPreset={switchPreset}
-      grouped={grouped}
-      source={source}
-      onPickSource={setSource}
-      showAllSources={showAllSources}
-      onToggleShowAll={() => setShowAllSources((v) => !v)}
-      collapsedGroups={collapsedGroups}
-      onToggleGroup={(key) => setCollapsedGroups((m) => ({ ...m, [key]: !m[key] }))}
-    />
+  // 侧栏导航：前 4 个公开页不带分组标题，其余按「个人空间 / 站点管理」连续分组
+  const navSections: { label: string; entries: typeof tabs }[] = [];
+  for (const entry of tabs.slice(4)) {
+    const label = navigationGroup(entry.key);
+    const last = navSections[navSections.length - 1];
+    if (last && last.label === label) last.entries.push(entry);
+    else navSections.push({ label, entries: [entry] });
+  }
+  const navItem = (entry: (typeof tabs)[number], badge: number | undefined) => (
+    <SidebarMenuItem key={entry.key}>
+      <SidebarMenuButton
+        isActive={tab === entry.key}
+        data-tab={entry.key}
+        data-close-sidebar=""
+        aria-label={entry.label}
+        aria-current={tab === entry.key ? "page" : undefined}
+        onClick={() => handleTab(entry.key)}
+      >
+        <entry.icon />
+        <span>{entry.label}</span>
+      </SidebarMenuButton>
+      {typeof badge === "number" && badge > 0 && <SidebarMenuBadge className="tabular-nums">{badge}</SidebarMenuBadge>}
+    </SidebarMenuItem>
   );
+  const quickViews = SECONDARY_VIEWS.filter((view) => view.key !== "review" || adminReady);
 
   // 登录墙：未登录访客只看得到登录页，工作台一个节点都不渲染（首屏就是登录）
   if (wallScreen && bootData) return <LoginWall boot={bootData} initialHash={authHash} onAdmin={() => handleTab("admin")} />;
   return (
-    <div className="workspace-shell flex min-h-screen flex-col bg-surface lg:flex-row">
-      {/* 左侧连续导轨（移动端为顶部收拢区） */}
-      <aside className="workspace-rail w-full shrink-0 border-b border-ink-200 bg-canvas/70 px-3.5 py-3 lg:flex lg:w-[240px] lg:flex-col lg:gap-4 lg:border-r lg:border-b-0 lg:bg-canvas lg:px-3 lg:py-4">
-        {/* 品牌行：说明/RSS/GitHub/导出/刷新 全部收进这一行，省掉整条第二栏 */}
-        <div className="flex items-center justify-between gap-2 px-1">
-          <div className="flex items-center gap-2">
-            <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-accent-solid" aria-hidden="true" />
-            <h1 className="shrink-0 whitespace-nowrap text-[14px] font-semibold tracking-tight text-ink-950">{t("资源雷达")}</h1>
+    <SidebarProvider>
+      <Sidebar collapsible="offcanvas">
+        <SidebarDismiss>
+        <SidebarHeader>
+          <div className="flex items-center gap-2 px-2 pt-1">
+            <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+              <Radar className="size-4" aria-hidden="true" />
+            </div>
+            <div className="grid min-w-0 flex-1 leading-tight">
+              <h1 className="truncate text-sm font-semibold">{t("资源雷达")}</h1>
+              <span className="truncate text-xs text-muted-foreground tabular-nums">
+                {stats.data?.totals.aiKept ?? "—"} {t("精选")}
+              </span>
+            </div>
           </div>
-          <span className="hidden font-mono text-[11px] tabular-nums text-ink-400 lg:inline">
-            {stats.data?.totals.aiKept ?? "—"} {t("精选")}
-          </span>
-          <div className="mobile-toolbar flex items-center gap-1 lg:hidden">
-            <button type="button" onClick={() => setWelcomeOpen(true)} className={ICON_BTN} title={t("站点说明与使用提示")}>
-              <BookOpen size={14} />
-            </button>
-            {themeNode}
-            {langNode}
-            <details className="feed-more">
-              <summary aria-label={t("更多工具")} title={t("更多工具")}><MoreHorizontal size={16} aria-hidden="true" /></summary>
-              <div className="feed-more-menu">
-                <button type="button" onClick={() => setRssOpen(true)}><Globe2 size={14} /> {t("RSS 订阅")}</button>
-                <a href={REPO_URL} target="_blank" rel="noreferrer"><Github size={14} /> GitHub</a>
-                {tab === "feed" && exportUrl && <a href={exportUrl}><Download size={14} /> {t("导出 Markdown")}</a>}
-              </div>
-            </details>
-            <button type="button" onClick={refreshAll} className={ICON_BTN} title={t("刷新数据")}>
-              <RefreshCw size={14} className={items.loading ? "animate-spin" : ""} />
-            </button>
+          {/* 说明 / RSS / GitHub / 主题 / 语言：移动端随侧栏 Sheet 一起出现 */}
+          <div className="flex items-center gap-1 px-2">
+            <Button type="button" variant="outline" size="icon-sm" onClick={() => setWelcomeOpen(true)} title={t("站点说明与使用提示")} aria-label={t("站点说明与使用提示")} data-close-sidebar="">
+              <BookOpen />
+            </Button>
+            <Button type="button" variant="outline" size="icon-sm" onClick={() => setRssOpen(true)} data-tour="rss" title={t("RSS 订阅地址")} aria-label={t("RSS 订阅地址")} data-close-sidebar="">
+              <Globe2 />
+            </Button>
+            <Button asChild variant="outline" size="icon-sm">
+              <a href={REPO_URL} target="_blank" rel="noreferrer" title={t("主仓库 · GitHub")} aria-label={t("GitHub 主仓库")}>
+                <Github />
+              </a>
+            </Button>
+            <ThemeSwitch className="shrink-0" />
+            <LangSwitch className="shrink-0" />
           </div>
-        </div>
-
-        {/* 桌面侧栏第二行：说明/RSS + 账号；移动端这两个入口已分别并入品牌行与导航行 */}
-        <div className="mt-2 hidden items-center gap-1 px-1 lg:mt-0 lg:flex">
-          {helpRssNode}
-          {githubNode}
-          {themeNode}
-          {langNode}
-          <div className="ml-auto min-w-0" data-tour="account">{accountNode}</div>
-        </div>
-
-        {isPublicSite && (guest.hidden.length > 0 || guest.starred.length > 0 || guest.read.length > 0 || guest.blocked.length > 0) && (
-          <div className="mt-2 rounded-md border border-ink-200 bg-surface-hover px-2.5 py-1.5 text-[11px] leading-relaxed text-ink-600">
-            {t("本机偏好：收藏 {starred} · 已读 {read} · 已关闭 {hidden}", { starred: guest.starred.length, read: guest.read.length, hidden: guest.hidden.length })}
-            {bootData?.loginEnabled && (
-              <button
-                type="button"
-                onClick={async () => {
-                  if (!me) { setAuthOpen(true); return; }
-                  const r = await importGuestToAccount(guest);
-                  if (r.ok) {
-                    notify(t("已合并 {n} 条偏好到账号", { n: r.imported }));
-                    syncGuest();
-                    items.reload();
-                    stats.reload();
-                    blockRules.reload();
-                  } else {
-                    notify(r.error ?? t("合并失败"));
+          {/* 搜索框（/ 快捷键聚焦） */}
+          <div className="flex items-center gap-2" data-tour="search">
+            <InputGroup>
+              <InputGroupInput
+                ref={searchRef}
+                maxLength={300}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") { handleTab("feed", tab === "feed" ? { search: e.currentTarget.value.trim() } : { ...DEFAULT_FEED_STATE, search: e.currentTarget.value.trim() }); return; }
+                  if (e.key === "Escape") {
+                    if (search) {
+                      setSearch("");
+                      setDebounced("");
+                    } else {
+                      e.currentTarget.blur();
+                    }
                   }
                 }}
-                className="ml-1 font-medium text-accent hover:underline"
-              >
-                {me ? t("合并到当前账号") : t("登录后合并")}
-              </button>
-            )}
-          </div>
-        )}
-        {/* 搜索框（/ 快捷键聚焦） */}
-        <div className="mt-2.5 flex items-center gap-1.5 lg:mt-0" data-tour="search">
-          <div className="relative min-w-0 flex-1">
-          <Search size={14} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-400" />
-          <input
-            ref={searchRef}
-            maxLength={300}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") { handleTab("feed", tab === "feed" ? { search: e.currentTarget.value.trim() } : { ...DEFAULT_FEED_STATE, search: e.currentTarget.value.trim() }); return; }
-              if (e.key === "Escape") {
-                if (search) {
-                  setSearch("");
-                  setDebounced("");
-                } else {
-                  e.currentTarget.blur();
-                }
-              }
-            }}
-            placeholder={t("搜索资源、兑换码…")}
-            className="h-8 w-full rounded-md border border-ink-200 bg-surface pr-8 pl-8 text-[12px] text-ink-950 transition-colors outline-none placeholder:text-ink-400 focus:border-accent"
-          />
-          {search ? (
-            <button
+                placeholder={t("搜索资源、兑换码…")}
+                data-close-sidebar-enter=""
+              />
+              <InputGroupAddon>
+                <Search />
+              </InputGroupAddon>
+              <InputGroupAddon align="inline-end">
+                {search ? (
+                  <InputGroupButton
+                    size="icon-xs"
+                    onClick={() => {
+                      setSearch("");
+                      setDebounced("");
+                    }}
+                    title={t("清空搜索")}
+                    aria-label={t("清空搜索")}
+                  >
+                    <X />
+                  </InputGroupButton>
+                ) : (
+                  <Kbd className="hidden md:inline-flex">/</Kbd>
+                )}
+              </InputGroupAddon>
+            </InputGroup>
+            <Button
               type="button"
+              variant="outline"
+              size="icon"
               onClick={() => {
-                setSearch("");
-                setDebounced("");
+                // 不再开抽屉：外部检索有自己的页面，这里只把当前关键词带过去
+                const word = debounced.trim();
+                history.replaceState(null, "", searchUrl(location.pathname, location.search, word, []));
+                setSearchSeed({ q: word, sources: [] });
+                setTab("search");
               }}
-              className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-ink-400 hover:bg-ink-100 hover:text-ink-700"
-              title={t("清空搜索")}
+              disabled={!debounced.trim()}
+              title={t("外部资源检索（第三方来源，未经验证）")}
+              aria-label={t("外部资源检索")}
+              data-close-sidebar=""
             >
-              <X size={12} />
-            </button>
-          ) : (
-            <kbd className="pointer-events-none absolute top-1/2 right-2 hidden -translate-y-1/2 rounded border border-ink-200 bg-canvas px-1.5 py-0.5 font-mono text-[11px] text-ink-400 lg:inline">
-              /
-            </kbd>
+              <Globe />
+            </Button>
+          </div>
+        </SidebarHeader>
+
+        <SidebarContent>
+          {isPublicSite && (guest.hidden.length > 0 || guest.starred.length > 0 || guest.read.length > 0 || guest.blocked.length > 0) && (
+            <SidebarGroup>
+              <div className="flex flex-col items-start gap-1 rounded-lg border bg-background p-3 text-xs text-muted-foreground">
+                <span>{t("本机偏好：收藏 {starred} · 已读 {read} · 已关闭 {hidden}", { starred: guest.starred.length, read: guest.read.length, hidden: guest.hidden.length })}</span>
+                {bootData?.loginEnabled && (
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="xs"
+                    className="px-0"
+                    onClick={async () => {
+                      if (!me) { setAuthOpen(true); return; }
+                      const r = await importGuestToAccount(guest);
+                      if (r.ok) {
+                        notify(t("已合并 {n} 条偏好到账号", { n: r.imported }));
+                        syncGuest();
+                        items.reload();
+                        stats.reload();
+                        blockRules.reload();
+                      } else {
+                        notify(r.error ?? t("合并失败"));
+                      }
+                    }}
+                  >
+                    {me ? t("合并到当前账号") : t("登录后合并")}
+                  </Button>
+                )}
+              </div>
+            </SidebarGroup>
           )}
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              // 不再开抽屉：外部检索有自己的页面，这里只把当前关键词带过去
-              const word = debounced.trim();
-              history.replaceState(null, "", searchUrl(location.pathname, location.search, word, []));
-              setSearchSeed({ q: word, sources: [] });
-              setTab("search");
-            }}
-            disabled={!debounced.trim()}
-            title={t("外部资源检索（第三方来源，未经验证）")}
-            aria-label={t("外部资源检索")}
-            className="shrink-0 rounded-md border border-ink-200 bg-surface p-1.5 text-ink-400 transition-colors hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <Globe size={14} />
-          </button>
-        </div>
 
-        {/* 导航：手机横向可滚 + 右侧账号，桌面纵列无边框 */}
-        <div className="-mx-3.5 mt-2.5 flex items-center gap-1.5 px-3.5 pb-0.5 lg:mx-0 lg:mt-0 lg:block lg:px-0 lg:pb-0">
-          <nav ref={mobileNavRef} aria-label={t("页面导航")} className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto lg:block lg:flex-none lg:space-y-0.5 lg:overflow-visible">
-          {tabs.slice(0, 4).map((t) => (
-            <button
-              key={t.key}
-              type="button"
-              data-tab={t.key}
-              aria-label={t.label}
-              aria-current={tab === t.key ? "page" : undefined}
-              onClick={() => handleTab(t.key)}
-              className={
-                "flex shrink-0 items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-[13px] font-medium whitespace-nowrap transition-colors lg:w-full " +
-                (tab === t.key
-                  ? "bg-brand-subtle font-semibold text-accent lg:bg-canvas-subtle lg:text-ink-950"
-                  : "text-ink-600 hover:bg-canvas-subtle/70 hover:text-ink-950")
-              }
-            >
-              <span className="flex items-center gap-2">
-                <t.icon size={14} className={tab === t.key ? "lg:text-accent" : "text-ink-400"} />
-                {t.label}
-              </span>
-              {t.key === "feed" && (stats.data?.totals.unread ?? 0) > 0 && (
-                <span
-                  className={
-                    "hidden font-mono text-[11px] tabular-nums lg:inline " +
-                    (tab === t.key ? "text-ink-600" : "text-ink-400")
-                  }
-                >
-                  {stats.data?.totals.unread}
-                </span>
-              )}
-            </button>
-          ))}
-          <div className="mx-1 h-4 w-px shrink-0 self-center bg-ink-200 lg:hidden" />
-          {tabs.slice(4).map((t, index) => {
-            const previous = tabs[index + 3];
-            const group = navigationGroup(t.key);
-            return <Fragment key={t.key}>
-              {(index === 0 || !previous || group !== navigationGroup(previous.key)) && <div className="hidden px-2.5 pt-3 pb-1 text-[12px] font-medium text-ink-500 lg:block">{group}</div>}
-            <button
-              key={t.key}
-              type="button"
-              data-tab={t.key}
-              aria-label={t.label}
-              aria-current={tab === t.key ? "page" : undefined}
-              onClick={() => handleTab(t.key)}
-              className={
-                "flex shrink-0 items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-[13px] font-medium whitespace-nowrap transition-colors lg:w-full " +
-                (tab === t.key
-                  ? "bg-brand-subtle font-semibold text-accent lg:bg-canvas-subtle lg:text-ink-950"
-                  : "text-ink-600 hover:bg-canvas-subtle/70 hover:text-ink-950")
-              }
-            >
-              <span className="flex items-center gap-2">
-                <t.icon size={14} className={tab === t.key ? "lg:text-accent" : "text-ink-400"} />
-                {t.label}
-              </span>
-              {typeof t.badge === "number" && t.badge > 0 && (
-                <span
-                  className={
-                    "rounded px-1.5 py-0.5 font-mono text-[11px] tabular-nums " +
-                    (tab === t.key
-                      ? "bg-surface text-accent lg:text-ink-700"
-                      : "bg-ink-200/80 text-ink-600")
-                  }
-                >
-                  {t.badge}
-                </span>
-              )}
-            </button>
-            </Fragment>;
-          })}
+          <nav ref={mobileNavRef} aria-label={t("页面导航")}>
+            <SidebarGroup>
+              <SidebarMenu>
+                {tabs.slice(0, 4).map((entry) => navItem(entry, entry.key === "feed" ? stats.data?.totals.unread : undefined))}
+              </SidebarMenu>
+            </SidebarGroup>
+            {navSections.map((section, index) => (
+              <SidebarGroup key={index + ":" + section.label}>
+                <SidebarGroupLabel>{section.label}</SidebarGroupLabel>
+                <SidebarMenu>{section.entries.map((entry) => navItem(entry, entry.badge))}</SidebarMenu>
+              </SidebarGroup>
+            ))}
           </nav>
-          {/* 移动端账号入口：贴着导航右侧，不单独占一行 */}
-          <div className="shrink-0 lg:hidden" data-tour="account">{accountNode}</div>
-        </div>
-        {tab !== "feed" && <nav className="mt-3 hidden border-t border-ink-200 pt-3 lg:block" aria-label={t("个人快捷入口")}>
-          <div className="rail-section-label px-2.5 pb-1">{t("我的")}</div>
-          {SECONDARY_VIEWS.filter((view) => view.key === "starred" || view.key === "hidden").map((view) => <button key={view.key} type="button"
-            className="flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[13px] text-ink-600 hover:bg-canvas-subtle"
-            onClick={() => handleTab("feed", { ...DEFAULT_FEED_STATE, preset: view.key })}><view.icon size={14} />{view.label}</button>)}
-        </nav>}
-        {/* 场景预设 & 数据源：桌面侧栏常驻，移动端折进主区「筛选」面板 */}
-        {tab === "feed" && (
-          <div className="mt-3 hidden lg:mt-0 lg:block">
-            <div className="space-y-4">{sourcePanelNode}</div>
-          </div>
-        )}
-      </aside>
 
-      {/* 右侧纯白主工作区 */}
-      <div className="flex min-w-0 flex-1 flex-col bg-surface">
-        {/* 桌面 48px 顶栏 */}
-        <header className="sticky top-0 z-20 hidden h-12 items-center justify-between gap-4 border-b border-ink-200 bg-surface/95 px-6 backdrop-blur-sm lg:flex">
-          <div className="flex min-w-0 items-center gap-2 text-[13px]">
-            <span className="text-ink-500">{tab === "me" || ((tab === "rules" || tab === "push") && effectiveScope === "personal") ? t("个人空间") : ADMIN_TABS.has(tab) || tab === "admin" ? t("管理工作台") : t("公开内容")}</span>
-            <ChevronRight size={12} className="text-ink-300" />
-            <span className="font-medium text-ink-900">{tabs.find((t) => t.key === tab)?.label ?? t("管理区")}</span>
-          </div>
+          {tab !== "feed" && (
+            <SidebarGroup>
+              <nav aria-label={t("个人快捷入口")}>
+                <SidebarGroupLabel>{t("我的")}</SidebarGroupLabel>
+                <SidebarMenu>
+                  {SECONDARY_VIEWS.filter((view) => view.key === "starred" || view.key === "hidden").map((view) => (
+                    <SidebarMenuItem key={view.key}>
+                      <SidebarMenuButton data-close-sidebar="" onClick={() => handleTab("feed", { ...DEFAULT_FEED_STATE, preset: view.key })}>
+                        <view.icon />
+                        <span>{view.label}</span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  ))}
+                </SidebarMenu>
+              </nav>
+            </SidebarGroup>
+          )}
 
-          <div className="flex shrink-0 items-center gap-3 text-[12px] text-ink-500">
-            {tab === "feed" && <><span className="font-mono tabular-nums">
-              24h <strong className="font-semibold text-ink-900">+{stats.data?.totals.last24h ?? "—"}</strong>
-            </span>
-            <a
-              href={exportUrl ?? undefined}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-500 transition-colors hover:bg-ink-100 hover:text-ink-950"
-              title={t("按当前筛选导出 Markdown")}
-              aria-label={t("按当前筛选导出 Markdown")}
-            >
-              <Download size={14} />
-            </a>
-            </>}
-            <button
-              type="button"
-              onClick={refreshAll}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-ink-200 bg-surface text-ink-600 transition-colors hover:bg-ink-100 hover:text-ink-950"
-              title={t("刷新数据")}
-            >
-              <RefreshCw size={13} className={items.loading ? "animate-spin" : ""} />
-            </button>
+          {/* 快捷视图 & 数据源：只在资源流里出现；移动端随侧栏 Sheet 打开 */}
+          {tab === "feed" && (
+            <>
+              <SidebarGroup>
+                <SidebarGroupLabel>{t("快捷视图")}</SidebarGroupLabel>
+                <SidebarMenu>
+                  {quickViews.map((view) => (
+                    <SidebarMenuItem key={view.key}>
+                      <SidebarMenuButton
+                        isActive={preset === view.key}
+                        aria-current={preset === view.key ? "page" : undefined}
+                        data-close-sidebar=""
+                        onClick={() => switchPreset(view.key)}
+                      >
+                        <view.icon />
+                        <span>{view.label}</span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  ))}
+                </SidebarMenu>
+              </SidebarGroup>
+              <SidebarGroup>
+                <div className="flex items-center justify-between gap-2">
+                  <SidebarGroupLabel>{t("数据源")}</SidebarGroupLabel>
+                  <Button type="button" variant="link" size="xs" onClick={() => setShowAllSources((v) => !v)}>
+                    {showAllSources ? t("隐藏禁用") : t("显示全部")}
+                  </Button>
+                </div>
+                <SidebarMenu>
+                  <SidebarMenuItem>
+                    <SidebarMenuButton isActive={source === ""} data-close-sidebar="" onClick={() => setSource("")}>
+                      <LayoutGrid />
+                      <span>{t("全部来源")}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                  {grouped.map((group) => {
+                    const collapsed = collapsedGroups[group.key] ?? !group.sources.some((item) => item.id === source);
+                    const total = group.sources.reduce((sum, item) => sum + item.items, 0);
+                    return (
+                      <SidebarMenuItem key={group.key}>
+                        <SidebarMenuButton aria-expanded={!collapsed} onClick={() => setCollapsedGroups((m) => ({ ...m, [group.key]: !m[group.key] }))}>
+                          {collapsed ? <ChevronRight /> : <ChevronDown />}
+                          <span>{group.label}</span>
+                        </SidebarMenuButton>
+                        <SidebarMenuBadge className="tabular-nums">{total}</SidebarMenuBadge>
+                        {!collapsed && (
+                          <SidebarMenuSub>
+                            {group.sources.map((item) => (
+                              <SidebarMenuSubItem key={item.id}>
+                                <SidebarMenuSubButton asChild isActive={source === item.id}>
+                                  <button
+                                    type="button"
+                                    className="w-full"
+                                    data-close-sidebar=""
+                                    onClick={() => setSource(item.id === source ? "" : item.id)}
+                                    title={item.id + " · " + t("采集周期 {interval}", { interval: formatInterval(item.interval_sec) })}
+                                  >
+                                    <span className={"min-w-0 flex-1 truncate text-left" + (item.enabled ? "" : " text-muted-foreground")}>{item.name}</span>
+                                    <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{item.items}</span>
+                                  </button>
+                                </SidebarMenuSubButton>
+                              </SidebarMenuSubItem>
+                            ))}
+                          </SidebarMenuSub>
+                        )}
+                      </SidebarMenuItem>
+                    );
+                  })}
+                </SidebarMenu>
+              </SidebarGroup>
+            </>
+          )}
+        </SidebarContent>
+
+        {accountNode && <SidebarFooter data-tour="account">{accountNode}</SidebarFooter>}
+        </SidebarDismiss>
+        <SidebarRail />
+      </Sidebar>
+
+      <SidebarInset className="min-w-0">
+        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b bg-background px-4">
+          <SidebarTrigger className="-ml-1" />
+          <Separator orientation="vertical" className="mr-2 data-[orientation=vertical]:h-4" />
+          <Breadcrumb className="min-w-0">
+            <BreadcrumbList>
+              <BreadcrumbItem className="hidden md:block">
+                {tab === "me" || ((tab === "rules" || tab === "push") && effectiveScope === "personal") ? t("个人空间") : ADMIN_TABS.has(tab) || tab === "admin" ? t("管理工作台") : t("公开内容")}
+              </BreadcrumbItem>
+              <BreadcrumbSeparator className="hidden md:block" />
+              <BreadcrumbItem className="min-w-0">
+                <BreadcrumbPage className="truncate">{tabs.find((entry) => entry.key === tab)?.label ?? t("管理区")}</BreadcrumbPage>
+              </BreadcrumbItem>
+            </BreadcrumbList>
+          </Breadcrumb>
+
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            {tab === "feed" && (
+              <>
+                <span className="hidden text-sm text-muted-foreground tabular-nums sm:inline">
+                  24h <strong className="font-semibold text-foreground">+{stats.data?.totals.last24h ?? "—"}</strong>
+                </span>
+                <Button asChild variant="ghost" size="icon-sm">
+                  <a href={exportUrl ?? undefined} title={t("按当前筛选导出 Markdown")} aria-label={t("按当前筛选导出 Markdown")}>
+                    <Download />
+                  </a>
+                </Button>
+              </>
+            )}
+            <Button type="button" variant="outline" size="icon-sm" onClick={refreshAll} title={t("刷新数据")} aria-label={t("刷新数据")}>
+              <RefreshCw className={items.loading ? "animate-spin" : undefined} />
+            </Button>
           </div>
         </header>
 
-        {/* 主内容区 */}
-        <main className={tab === "feed" ? "workspace-content min-w-0 flex-1" : "workspace-content min-w-0 flex-1 px-3.5 py-3.5 sm:px-6 sm:py-5"}>
-          {/* 懒加载的面板首次进入时给一个轻量占位，避免整页闪白 */}
+        {/* 主内容区：资源流整宽铺开，其余页面统一留白 */}
+        <div className={tab === "feed" ? "flex min-w-0 flex-1 flex-col" : "flex min-w-0 flex-1 flex-col gap-6 p-4 md:p-6"}>
           {(ADMIN_TABS.has(tab) || tab === "admin") && <WorkspaceScopeBar
             scope={tab === "rules" || tab === "push" ? effectiveScope : "site"}
             subject={tab === "rules" ? "rules" : tab === "push" ? "push" : "admin"}
             canSwitch={Boolean(isPublicSite && me && (tab === "rules" || tab === "push"))}
             siteAllowed={adminReady} onChange={changeWorkspace} onOpenProfile={() => handleTab("me")}
           />}
-          {configurationError && <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md bg-alert-subtle p-3 text-[13px] text-alert">
-            <span>{t("配置加载失败：")}{configurationError}</span>
-            <button type="button" className="font-medium underline" onClick={() => { subs.reload(); blockRules.reload(); push.reload(); }}>{t("重新加载")}</button>
+          {configurationError && (
+            <Alert variant="destructive">
+              <CircleAlert />
+              <AlertDescription>
+                <p>{t("配置加载失败：")}{configurationError}</p>
+                <Button type="button" variant="outline" size="sm" onClick={() => { subs.reload(); blockRules.reload(); push.reload(); }}>{t("重新加载")}</Button>
+              </AlertDescription>
+            </Alert>
+          )}
+          {canConfigure && configurationLoading && <div role="status" aria-label={t("配置加载中")} className="flex flex-col gap-4">
+            <Skeleton className="h-4 w-40" /><Skeleton className="h-24 w-full" /><Skeleton className="h-24 w-full" />
           </div>}
-          {canConfigure && configurationLoading && <div role="status" aria-label={t("配置加载中")} className="space-y-4 py-6">
-            <div className="h-4 w-40 rounded bg-ink-100" /><div className="h-24 rounded bg-surface-muted" /><div className="h-24 rounded bg-surface-muted" />
-          </div>}
+          {/* 懒加载的面板首次进入时给一个轻量占位，避免整页闪白 */}
           <Suspense
             fallback={
-              <div className="flex items-center justify-center gap-1.5 px-6 py-10 text-[12px] text-ink-400">
-                <Loader2 size={13} className="animate-spin" /> {t("载入中…")}
+              <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
+                <Spinner aria-hidden="true" /> {t("载入中…")}
               </div>
             }
           >
           {(tab === "admin" || (ADMIN_TABS.has(tab) && !((tab === "rules" || tab === "push") ? canConfigure : adminReady))) && (
             <AdminGate protectedMode={protectedMode} authChecked={authChecked} entryAllowed={adminEntryAllowed} onAuthChange={setAdminAuthed}>
-              <div className="admin-entries grid gap-x-8 sm:grid-cols-2">
+              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 {ADMIN_ENTRIES.map((entry) => (
                   <button
                     key={entry.key}
                     type="button"
                     onClick={() => { setWorkspaceScope("site"); handleTab(entry.key); }}
-                    className="admin-entry flex flex-col items-start gap-1.5 py-4 text-left transition-colors hover:border-ink-400"
+                    className="group rounded-xl text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                   >
-                    <entry.icon size={16} className="text-accent" />
-                    <span className="text-[14px] font-semibold text-ink-950">{entry.label}</span>
-                    <span className="text-[12px] leading-relaxed text-ink-500">{entry.desc}</span>
+                    <Card className="h-full transition-shadow group-hover:shadow-md">
+                      <CardHeader>
+                        <div className="mb-2 flex size-9 items-center justify-center rounded-lg bg-muted text-foreground">
+                          <entry.icon className="size-4" />
+                        </div>
+                        <CardTitle>{entry.label}</CardTitle>
+                        <CardDescription>{entry.desc}</CardDescription>
+                      </CardHeader>
+                    </Card>
                   </button>
                 ))}
               </div>
@@ -1551,59 +1583,75 @@ export function App() {
 
           {tab === "feed" && (
             <>
-              {firstVisitNotice && bootData && <section className="first-visit-notice" aria-label={t("站点公告")}>
-                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent-solid" aria-hidden="true" />
-                <h2 className="min-w-0 flex-1 truncate text-[12px] font-semibold text-ink-700">{t(bootData.onboarding.title)}</h2>
-                <button type="button" className="scope-link shrink-0" onClick={() => setWelcomeOpen(true)}>{t("查看说明")}</button>
-                <button type="button" className="notice-dismiss" aria-label={t("收起站点公告")} onClick={closeWelcome}><X size={15} /></button>
-              </section>}
-              {/* 移动端：频道胶囊 + 筛选/视图压成一行，省掉两条整行按钮 */}
-              <div className="flex items-stretch border-b border-ink-100 bg-surface">
-                <div ref={channelRef} onScroll={syncChannelScroll} className="channel-nav no-scrollbar min-w-0 flex-1" role="group" aria-label={t("内容频道")} data-tour="channels">
-                  {channelTabs.map((p) => (
-                    <button
-                      key={p.key}
-                      type="button"
-                      aria-pressed={preset === p.key}
-                      onClick={() => switchPreset(p.key)}
-                      className="whitespace-nowrap transition-colors"
-                    >
-                      <p.icon size={11} />
-                      {p.label}
-                    </button>
-                  ))}
-                </div>
-                {(channelScroll.left || channelScroll.right) && <button type="button" className="channel-scroll-control" aria-label={channelScroll.right ? t("更多频道") : t("前面频道")}
-                  onClick={() => channelRef.current?.scrollBy({ left: channelScroll.right ? 240 : -240, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })}>
-                  <ChevronRight size={16} className={channelScroll.right ? "" : "rotate-180"} />
-                </button>}
-                <div className="relative flex shrink-0 items-center gap-1 border-l border-ink-100 bg-surface px-2 lg:hidden">
-                  {/* 左侧渐隐，避免横向滚动的频道胶囊被硬切一半 */}
-                  <span className="pointer-events-none absolute inset-y-0 -left-4 w-4 bg-gradient-to-l from-surface to-transparent" aria-hidden="true" />
-                  <button
-                    type="button"
-                    onClick={() => setMobileFilterBar((v) => !v)}
-                    className={
-                      "relative inline-flex h-7 w-7 items-center justify-center rounded-md border transition-colors " +
-                      (mobileFilterBar
-                        ? "border-brand-border bg-brand-subtle text-accent"
-                        : "border-ink-200 bg-surface text-ink-600")
-                    }
-                    title={t("筛选条件")}
-                    aria-label={t("筛选条件")}
-                    aria-expanded={mobileFilterBar}
+              {firstVisitNotice && bootData && (
+                <section className="px-4 pt-4 md:px-6" aria-label={t("站点公告")}>
+                  <Alert>
+                    <Info />
+                    <AlertTitle className="pr-8">{t(bootData.onboarding.title)}</AlertTitle>
+                    <AlertDescription>
+                      <Button type="button" variant="link" size="sm" className="px-0" onClick={() => setWelcomeOpen(true)}>{t("查看说明")}</Button>
+                    </AlertDescription>
+                    <Button type="button" variant="ghost" size="icon-sm" className="absolute top-2 right-2" aria-label={t("收起站点公告")} onClick={closeWelcome}>
+                      <X />
+                    </Button>
+                  </Alert>
+                </section>
+              )}
+
+              {/* 频道：shadcn Tabs；频道多时横向滚动 + 右侧翻页按钮；移动端右侧是筛选开关 */}
+              <div className="flex items-center gap-2 px-4 pt-4 md:px-6">
+                <Tabs value={preset} onValueChange={(next) => switchPreset(next || preset)} activationMode="manual" className="min-w-0 flex-1">
+                  <TabsList
+                    ref={channelRef}
+                    onScroll={syncChannelScroll}
+                    aria-label={t("内容频道")}
+                    data-tour="channels"
+                    className="no-scrollbar max-w-full justify-start overflow-x-auto"
                   >
-                    <SlidersHorizontal size={14} />
-                    {activeFilterCount > 0 && (
-                      <span className="absolute -top-1 -right-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-accent-solid px-0.5 font-mono text-[11px] leading-none text-on-solid">
-                        {activeFilterCount}
-                      </span>
-                    )}
-                  </button>
-                </div>
+                    {channelTabs.map((p) => (
+                      <TabsTrigger
+                        key={p.key}
+                        value={p.key}
+                        className="flex-none"
+                        // 点当前频道 = 重新应用频道默认筛选（与切换频道同一条 switchPreset 路径）
+                        onMouseDown={(event) => { if (event.button === 0 && !event.ctrlKey && p.key === preset) switchPreset(preset); }}
+                        onKeyDown={(event) => { if ((event.key === "Enter" || event.key === " ") && p.key === preset) switchPreset(preset); }}
+                      >
+                        <p.icon />
+                        {p.label}
+                      </TabsTrigger>
+                    ))}
+                  </TabsList>
+                </Tabs>
+                {(channelScroll.left || channelScroll.right) && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={channelScroll.right ? t("更多频道") : t("前面频道")}
+                    onClick={() => channelRef.current?.scrollBy({ left: channelScroll.right ? 240 : -240, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })}
+                  >
+                    <ChevronRight className={channelScroll.right ? undefined : "rotate-180"} />
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant={mobileFilterBar ? "secondary" : "outline"}
+                  size="icon-sm"
+                  onClick={() => setMobileFilterBar((v) => !v)}
+                  className="relative sm:hidden"
+                  title={t("筛选条件")}
+                  aria-label={t("筛选条件")}
+                  aria-expanded={mobileFilterBar}
+                >
+                  <SlidersHorizontal />
+                  {activeFilterCount > 0 && (
+                    <Badge className="absolute -top-1.5 -right-1.5 tabular-nums">{activeFilterCount}</Badge>
+                  )}
+                </Button>
               </div>
 
-              <div data-tour="toolbar"><FeedToolbar
+              <div data-tour="toolbar" className="pt-2"><FeedToolbar
                 policyLabels={policyLabels}
                 loading={!feedReady || items.loading}
                 total={items.data?.total ?? 0}
@@ -1619,52 +1667,53 @@ export function App() {
                 personal={personalSort}
                 onTogglePersonal={togglePersonalSort}
               /></div>
-              {/* 40px 细线筛选条（根据当前频道自适应隐藏无关的价格/方式筛选） */}
+
+              {/* 筛选工具条（根据当前频道自适应隐藏无关的价格/方式筛选） */}
               <div
-                className={
-                  "feed-controls border-b border-ink-200 bg-surface px-3.5 py-2.5 sm:px-6 sm:py-2 " +
-                  (mobileFilterBar ? "block" : "hidden sm:block")
-                }
+                className={"flex-col gap-3 border-b px-4 py-3 md:px-6 " + (mobileFilterBar ? "flex" : "hidden sm:flex")}
                 data-tour="filters"
               >
-                <div className="flex flex-wrap items-center gap-1">
+                <div className="flex flex-wrap items-center gap-2">
                   {/* 分类多选浮层（展开查看全部分类） */}
-                  <div className="filter-category relative" ref={catRef}>
-                    <button
-                      type="button"
-                      aria-expanded={catOpen} aria-controls="category-filter-options"
-                      onClick={() => setCatOpen((v) => !v)}
-                      className={
-                        "inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[12px] transition-colors " +
-                        (categories.length
-                          ? "border-brand-border bg-brand-subtle font-medium text-accent"
-                          : "border-transparent bg-canvas text-ink-600 hover:bg-canvas-subtle hover:text-ink-900")
-                      }
-                    >
-                      <span>
-                        {categories.length === 0
-                          ? t("分类")
-                          : categories.length === 1
-                            ? t("分类：{name}", { name: t(categoryLabelForPreset(categories[0]!, preset, channels)) })
-                            : t("分类：已选 {n} 项", { n: categories.length })}
-                      </span>
-                      <ChevronDown size={12} />
-                    </button>
-                    {catOpen && (
-                      <div id="category-filter-options" role="group" aria-label={t("筛选分类")} className="pop-enter panel absolute top-full left-0 z-40 mt-1.5 w-[260px] p-2.5 shadow-lg">
-                        <div className="mb-2 flex items-center justify-between text-[11px] text-ink-500">
+                  <div ref={catRef}>
+                    <Popover open={catOpen} onOpenChange={setCatOpen}>
+                      <PopoverTrigger asChild>
+                        <Button
+                          type="button"
+                          variant={categories.length ? "secondary" : "outline"}
+                          size="sm"
+                          aria-expanded={catOpen}
+                          aria-controls="category-filter-options"
+                        >
+                          <span>
+                            {categories.length === 0
+                              ? t("分类")
+                              : categories.length === 1
+                                ? t("分类：{name}", { name: t(categoryLabelForPreset(categories[0]!, preset, channels)) })
+                                : t("分类：已选 {n} 项", { n: categories.length })}
+                          </span>
+                          <ChevronDown />
+                        </Button>
+                      </PopoverTrigger>
+                      {/* 浮层挂在 body 上，不在 catRef 里：拦下原生 mousedown，免得「点外面关闭」的监听把点选当成外部点击 */}
+                      <PopoverContent
+                        id="category-filter-options"
+                        role="group"
+                        aria-label={t("筛选分类")}
+                        align="start"
+                        sideOffset={6}
+                        onMouseDown={(event) => event.nativeEvent.stopImmediatePropagation()}
+                        className="flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-3"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
                           <span>{preset === "news" ? t("要闻栏目（支持多选）") : preset === "info" ? t("行业资讯栏目（支持多选）") : preset === "deal" ? t("好价分类（支持多选）") : preset === "opensource" ? t("开源方向（支持多选）") : t("分类（支持多选）")}</span>
                           {categories.length > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => setCategories([])}
-                              className="font-medium text-accent hover:underline"
-                            >
+                            <Button type="button" variant="link" size="xs" onClick={() => setCategories([])}>
                               {t("清空")}
-                            </button>
+                            </Button>
                           )}
                         </div>
-                        <div className="grid max-h-[240px] grid-cols-2 gap-1 overflow-auto">
+                        <div className="grid max-h-64 grid-cols-2 gap-2 overflow-auto">
                           {(() => {
                             const countMap = new Map((stats.data?.byCategory ?? []).map((c) => [c.category ?? "other", c.n]));
                             // 降级时用请求口径（固定视图 = 全部分类），否则频道口径下这里会是空列表
@@ -1674,170 +1723,156 @@ export function App() {
                               const n = countMap.get(key) ?? 0;
                               const checked = categories.includes(key);
                               return (
-                                <button
+                                <Toggle
                                   key={key}
                                   type="button"
-                                  aria-pressed={checked}
-                                  onClick={() =>
+                                  variant="outline"
+                                  size="sm"
+                                  pressed={checked}
+                                  onPressedChange={() =>
                                     setCategories((cur) =>
                                       cur.includes(key) ? cur.filter((x) => x !== key) : [...cur, key],
                                     )
                                   }
-                                  className={
-                                    "flex items-center justify-between rounded border px-2 py-1 text-left text-[12px] transition-colors " +
-                                    (checked
-                                      ? "border-brand-border bg-brand-subtle font-medium text-accent"
-                                      : n > 0
-                                        ? "border-ink-200 bg-surface text-ink-700 hover:bg-ink-100"
-                                        : "border-ink-100 bg-canvas/70 text-ink-400 hover:bg-ink-100")
-                                  }
+                                  className={"min-w-0 justify-between" + (n > 0 || checked ? "" : " text-muted-foreground")}
                                 >
                                   <span className="truncate">{t(categoryLabelForPreset(key, requestFeed.preset, channels))}</span>
-                                  <span className={"ml-1 font-mono text-[11px] " + (checked ? "text-accent/75" : "text-ink-400")}>
-                                    {n}
-                                  </span>
-                                </button>
+                                  <span className="text-xs text-muted-foreground tabular-nums">{n}</span>
+                                </Toggle>
                               );
                             });
                           })()}
                         </div>
-                      </div>
-                    )}
+                      </PopoverContent>
+                    </Popover>
                   </div>
 
                   {/* 内容形态筛选 */}
-                  {advancedFilters && <select
+                  {advancedFilters && <NativeSelect
                     value={kindFilter}
                     onChange={(e) => setKindFilter(e.target.value)}
-                    className="h-7 rounded-md border border-transparent bg-canvas px-2 text-[12px] font-medium text-ink-600 outline-none hover:bg-canvas-subtle hover:text-ink-900 focus:border-accent"
+                    size="sm"
                     title={t("内容形态")}
                   >
                     {/* 继承自频道的默认标签按**实际请求口径**算：降级成「全部收录」时不能还写「真福利」 */}
-                    <option value="auto">{t("形态：")}{t(inheritedFilterLabels(requestFeed.preset).kind)}</option>
-                    <option value="all">{t("形态：全部（含其它）")}</option>
+                    <NativeSelectOption value="auto">{t("形态：")}{t(inheritedFilterLabels(requestFeed.preset).kind)}</NativeSelectOption>
+                    <NativeSelectOption value="all">{t("形态：全部（含其它）")}</NativeSelectOption>
                     {KIND_ORDER.map((k) => (
-                      <option key={k} value={k}>
+                      <NativeSelectOption key={k} value={k}>
                         {t(KIND_LABEL[k] ?? k)}
-                      </option>
+                      </NativeSelectOption>
                     ))}
-                  </select>}
+                  </NativeSelect>}
 
                   {advancedFilters && <>
                   {/* 语言筛选 */}
-                  <select
+                  <NativeSelect
                     value={lang}
                     onChange={(e) => setLang(e.target.value as "all" | "zh" | "en")}
-                    className="h-7 rounded-md border border-transparent bg-canvas px-2 text-[12px] font-medium text-ink-600 outline-none hover:bg-canvas-subtle hover:text-ink-900 focus:border-accent"
+                    size="sm"
                     title={t("按标题语言筛选")}
                   >
-                    <option value="all">{t("语言：全部")}</option>
-                    <option value="zh">{t("仅看中文")}</option>
-                    <option value="en">{t("仅看英文")}</option>
-                  </select>
+                    <NativeSelectOption value="all">{t("语言：全部")}</NativeSelectOption>
+                    <NativeSelectOption value="zh">{t("仅看中文")}</NativeSelectOption>
+                    <NativeSelectOption value="en">{t("仅看英文")}</NativeSelectOption>
+                  </NativeSelect>
                   </>}
 
                   {advancedFilters && preset !== "news" && preset !== "info" && preset !== "opensource" && (
                     <>
-                      <select
+                      <NativeSelect
                         value={priceCap}
                         onChange={(e) => setPriceCap(e.target.value)}
-                        className="h-7 rounded-md border border-transparent bg-canvas px-2 text-[12px] font-medium text-ink-600 outline-none hover:bg-canvas-subtle hover:text-ink-900 focus:border-accent"
+                        size="sm"
                         title={t("价格上限")}
                       >
-                        <option value="auto">
+                        <NativeSelectOption value="auto">
                           {t("价格：不限")}
-                        </option>
-                        <option value="all">{t("价格：不限")}</option>
-                        <option value="free">{t("仅白嫖 (0 元)")}</option>
-                        <option value="5">{t("≤ 5 元")}</option>
-                        <option value="10">{t("≤ 10 元")}</option>
-                        <option value="30">{t("≤ 30 元")}</option>
-                        <option value="100">{t("≤ 100 元")}</option>
-                      </select>
+                        </NativeSelectOption>
+                        <NativeSelectOption value="all">{t("价格：不限")}</NativeSelectOption>
+                        <NativeSelectOption value="free">{t("仅白嫖 (0 元)")}</NativeSelectOption>
+                        <NativeSelectOption value="5">{t("≤ 5 元")}</NativeSelectOption>
+                        <NativeSelectOption value="10">{t("≤ 10 元")}</NativeSelectOption>
+                        <NativeSelectOption value="30">{t("≤ 30 元")}</NativeSelectOption>
+                        <NativeSelectOption value="100">{t("≤ 100 元")}</NativeSelectOption>
+                      </NativeSelect>
 
-                      {advancedFilters && <select
+                      {advancedFilters && <NativeSelect
                         value={obtain}
                         onChange={(e) => setObtain(e.target.value)}
-                        className="h-7 rounded-md border border-transparent bg-canvas px-2 text-[12px] font-medium text-ink-600 outline-none hover:bg-canvas-subtle hover:text-ink-900 focus:border-accent"
+                        size="sm"
                         title={t(OBTAIN_HINT[obtain] ?? "获取方式")}
                       >
-                        <option value="auto">
+                        <NativeSelectOption value="auto">
                           {t("方式：")}{t(inheritedFilterLabels(requestFeed.preset).obtain)}
-                        </option>
-                        <option value="all">{t("方式：全部（含抽奖/试用）")}</option>
-                        <option value="free">{t("仅直接白嫖")}</option>
-                        <option value="conditional">{t("有条件领取")}</option>
-                        <option value="lottery">{t("抽奖/开奖")}</option>
-                        <option value="trial">{t("免费试用")}</option>
-                        <option value="promo">{t("推广/引流")}</option>
-                        <option value="paid">{t("需付费")}</option>
-                      </select>}
+                        </NativeSelectOption>
+                        <NativeSelectOption value="all">{t("方式：全部（含抽奖/试用）")}</NativeSelectOption>
+                        <NativeSelectOption value="free">{t("仅直接白嫖")}</NativeSelectOption>
+                        <NativeSelectOption value="conditional">{t("有条件领取")}</NativeSelectOption>
+                        <NativeSelectOption value="lottery">{t("抽奖/开奖")}</NativeSelectOption>
+                        <NativeSelectOption value="trial">{t("免费试用")}</NativeSelectOption>
+                        <NativeSelectOption value="promo">{t("推广/引流")}</NativeSelectOption>
+                        <NativeSelectOption value="paid">{t("需付费")}</NativeSelectOption>
+                      </NativeSelect>}
                     </>
                   )}
 
-                  <select
+                  <NativeSelect
                     value={range}
                     onChange={(e) => setRange(e.target.value)}
-                    className="h-7 rounded-md border border-transparent bg-canvas px-2 text-[12px] font-medium text-ink-600 outline-none hover:bg-canvas-subtle hover:text-ink-900 focus:border-accent"
+                    size="sm"
                     title={t("发布时间窗口")}
                   >
-                    <option value="auto">
+                    <NativeSelectOption value="auto">
                       {t("时间：")}{t(inheritedFilterLabels(requestFeed.preset).range)}
-                    </option>
-                    <option value="all">{t("时间：不限")}</option>
-                    <option value="1d">{t("24 小时内")}</option>
-                    <option value="3d">{t("3 天内")}</option>
-                    <option value="7d">{t("一周内")}</option>
-                    <option value="30d">{t("一个月内")}</option>
-                  </select>
+                    </NativeSelectOption>
+                    <NativeSelectOption value="all">{t("时间：不限")}</NativeSelectOption>
+                    <NativeSelectOption value="1d">{t("24 小时内")}</NativeSelectOption>
+                    <NativeSelectOption value="3d">{t("3 天内")}</NativeSelectOption>
+                    <NativeSelectOption value="7d">{t("一周内")}</NativeSelectOption>
+                    <NativeSelectOption value="30d">{t("一个月内")}</NativeSelectOption>
+                  </NativeSelect>
 
-                  {advancedFilters && <select
+                  {advancedFilters && <NativeSelect
                     value={minScore}
                     onChange={(e) => setMinScore(e.target.value)}
-                    className="h-7 rounded-md border border-transparent bg-canvas px-2 text-[12px] font-medium text-ink-600 outline-none hover:bg-canvas-subtle hover:text-ink-900 focus:border-accent"
+                    size="sm"
                     title={t("最低评分")}
                   >
-                    <option value="all">{t("评分：不限")}</option>
-                    <option value="50">{t("≥ 50 分")}</option>
-                    <option value="60">{t("≥ 60 分")}</option>
-                    <option value="70">{t("≥ 70 分")}</option>
-                  </select>}
-                  <button type="button" aria-label={advancedFilters ? t("收起高级筛选") : t("高级筛选")} aria-expanded={advancedFilters} onClick={() => setAdvancedFilters((v) => !v)} className="inline-flex items-center gap-1 rounded-md px-2 text-[12px] font-medium text-accent hover:bg-brand-subtle">
-                    <SlidersHorizontal size={12} /> {advancedFilters ? t("收起高级筛选") : t("高级筛选")}
-                    {(kindFilter !== "auto" || obtain !== "auto" || minScore !== "all") && <span className="h-1.5 w-1.5 rounded-full bg-accent-solid" aria-label={t("高级条件已生效")} />}
-                  </button>
+                    <NativeSelectOption value="all">{t("评分：不限")}</NativeSelectOption>
+                    <NativeSelectOption value="50">{t("≥ 50 分")}</NativeSelectOption>
+                    <NativeSelectOption value="60">{t("≥ 60 分")}</NativeSelectOption>
+                    <NativeSelectOption value="70">{t("≥ 70 分")}</NativeSelectOption>
+                  </NativeSelect>}
 
-                  <select
+                  <NativeSelect
                     value={sort}
                     onChange={(e) => setSort(e.target.value)}
-                    className="h-7 rounded-md border border-transparent bg-canvas px-2 text-[12px] font-medium text-ink-600 outline-none hover:bg-canvas-subtle hover:text-ink-900 focus:border-accent"
+                    size="sm"
                     title={t("排序方式")}
                   >
-                    <option value="newest">{t("最新")}</option>
-                    <option value="score">{t("高分")}</option>
-                    <option value="oldest">{t("最早")}</option>
-                    <option value="expiring">{t("快截止")}</option>
-                    {preset !== "news" && preset !== "info" && <option value="price_asc">{t("低价")}</option>}
-                  </select>
+                    <NativeSelectOption value="newest">{t("最新")}</NativeSelectOption>
+                    <NativeSelectOption value="score">{t("高分")}</NativeSelectOption>
+                    <NativeSelectOption value="oldest">{t("最早")}</NativeSelectOption>
+                    <NativeSelectOption value="expiring">{t("快截止")}</NativeSelectOption>
+                    {preset !== "news" && preset !== "info" && <NativeSelectOption value="price_asc">{t("低价")}</NativeSelectOption>}
+                  </NativeSelect>
 
-                  <button
+                  <Toggle
                     type="button"
-                    aria-pressed={unreadOnly}
-                    onClick={() => setUnreadOnly((v) => !v)}
-                    className={
-                      "h-7 rounded-md border px-2.5 text-[12px] font-medium transition-colors active:scale-[0.97] " +
-                      (unreadOnly
-                        ? "border-brand-border bg-brand-subtle text-accent"
-                        : "border-transparent bg-canvas text-ink-600 hover:bg-canvas-subtle")
-                    }
+                    variant="outline"
+                    size="sm"
+                    pressed={unreadOnly}
+                    onPressedChange={() => setUnreadOnly((v) => !v)}
                   >
                     {t("未读")}
-                  </button>
+                  </Toggle>
 
-
-
+                  <Button type="button" variant="ghost" size="sm" aria-label={advancedFilters ? t("收起高级筛选") : t("高级筛选")} aria-expanded={advancedFilters} onClick={() => setAdvancedFilters((v) => !v)}>
+                    <SlidersHorizontal /> {advancedFilters ? t("收起高级筛选") : t("高级筛选")}
+                    {(kindFilter !== "auto" || obtain !== "auto" || minScore !== "all") && <span className="size-1.5 rounded-full bg-primary" aria-label={t("高级条件已生效")} />}
+                  </Button>
                 </div>
-                {/* 移动端：快捷视图与数据源折进这个面板，排在筛选条之后 */}
                 <ActiveFilters
                   state={feedState}
                   onRemove={removeFilter}
@@ -1845,42 +1880,50 @@ export function App() {
                   sourceName={sourceName}
                   categoryName={(category) => t(categoryLabelForPreset(category, preset, channels))}
                 />
-                {tab === "feed" && mobileFilterBar && (
-                  <details className="mobile-source"><summary>{t("快捷视图与数据源")}</summary>{sourcePanelNode}</details>
-                )}
-
               </div>
-              {activeFilterCount > 0 && !mobileFilterBar && <div className="flex items-center justify-between gap-3 border-b border-ink-100 bg-brand-subtle/40 px-3.5 py-2 text-[12px] sm:hidden">
-                <button type="button" onClick={() => setMobileFilterBar(true)} className="min-w-0 truncate text-ink-700">{t("已筛选 {n} 项", { n: activeFilterCount })}{source ? ` · ${sourceName(source)}` : ""}{categories.length ? ` · ${categories.map((cat) => t(categoryLabelForPreset(cat, preset, channels))).join("、")}` : ""} · {t("查看条件")}</button>
-                <button type="button" onClick={resetFilters} className="shrink-0 font-medium text-accent">{t("清除")}</button>
+              {activeFilterCount > 0 && !mobileFilterBar && <div className="flex items-center justify-between gap-2 border-b px-4 py-2 sm:hidden">
+                <Button type="button" variant="ghost" size="sm" onClick={() => setMobileFilterBar(true)} className="min-w-0 flex-1 justify-start">
+                  <span className="truncate">{t("已筛选 {n} 项", { n: activeFilterCount })}{source ? ` · ${sourceName(source)}` : ""}{categories.length ? ` · ${categories.map((cat) => t(categoryLabelForPreset(cat, preset, channels))).join("、")}` : ""} · {t("查看条件")}</span>
+                </Button>
+                <Button type="button" variant="link" size="sm" onClick={resetFilters}>{t("清除")}</Button>
               </div>}
 
               {/* 频道配置还没回来：只占位，不发请求也不显示空态 */}
               {!feedReady && (
                 <div role="status" className="flex flex-col items-center gap-3 px-6 py-20 text-center">
-                  <Loader2 size={18} className="animate-spin text-ink-300" />
-                  <p className="text-[13px] text-ink-500">{t("频道配置加载中…")}</p>
+                  <Spinner aria-hidden="true" className="text-muted-foreground" />
+                  <p className="text-sm text-muted-foreground">{t("频道配置加载中…")}</p>
                   {/* 卡住的请求最多等 8 秒就会落到 error；这里再给一个手动出口，不必整页刷新 */}
-                  <button type="button" onClick={retryChannels} className="rounded-md border border-ink-200 px-3 py-1 text-[12px] font-medium text-ink-700 hover:bg-ink-100">{t("重新加载")}</button>
+                  <Button type="button" variant="outline" size="sm" onClick={retryChannels}>{t("重新加载")}</Button>
                 </div>
               )}
               {/* 配置加载失败：不冒用出厂频道，改用固定视图继续可用；标题按**实际视图**写，不写原频道名 */}
               {channelsStatus === "error" && (
-                <div role="alert" className="mx-3.5 my-3 flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg border border-alert-border bg-alert-subtle px-3 py-2 text-[12px] text-alert sm:mx-6">
-                  <span className="font-medium">{t("正在显示「{view}」", { view: t(presets.find((p) => p.key === requestFeed.preset)?.label ?? "全部收录") })}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{t("频道配置加载失败，暂时只列出固定视图")}</span>
-                  <button type="button" onClick={retryChannels} className="rounded border border-alert-border px-2 py-0.5 font-medium hover:bg-ink-100">{t("重新加载")}</button>
+                <div className="px-4 pt-4 md:px-6">
+                  <Alert variant="destructive">
+                    <CircleAlert />
+                    <AlertTitle>{t("正在显示「{view}」", { view: t(presets.find((p) => p.key === requestFeed.preset)?.label ?? "全部收录") })}</AlertTitle>
+                    <AlertDescription>
+                      <p>{t("频道配置加载失败，暂时只列出固定视图")}</p>
+                      <Button type="button" variant="outline" size="sm" onClick={retryChannels}>{t("重新加载")}</Button>
+                    </AlertDescription>
+                  </Alert>
                 </div>
               )}
               {items.error && (
-                <div role="alert" className="mx-3.5 my-3 rounded-lg border border-alert-border bg-alert-subtle p-4 text-[13px] text-alert sm:mx-6">
-                  {t("加载失败：")}{items.error} <button type="button" onClick={items.reload} className="ml-2 underline">{t("重新加载")}</button>
+                <div className="px-4 pt-4 md:px-6">
+                  <Alert variant="destructive">
+                    <CircleAlert />
+                    <AlertDescription>
+                      <p>{t("加载失败：")}{items.error}</p>
+                      <Button type="button" variant="outline" size="sm" onClick={items.reload}>{t("重新加载")}</Button>
+                    </AlertDescription>
+                  </Alert>
                 </div>
               )}
-              {items.loading && !visible.length && <div role="status" aria-label={t("资源加载中")} className="divide-y divide-ink-100">
-                {Array.from({ length: 5 }, (_, index) => <div key={index} className="flex items-center gap-4 px-6 py-5">
-                  <div className="h-4 w-9 rounded bg-ink-100" /><div className="flex-1 space-y-2"><div className="h-3 w-2/3 rounded bg-ink-100" /><div className="h-2.5 w-1/3 rounded bg-ink-100" /></div>
+              {items.loading && !visible.length && <div role="status" aria-label={t("资源加载中")} className="divide-y">
+                {Array.from({ length: 5 }, (_, index) => <div key={index} className="flex items-center gap-4 px-4 py-5 md:px-6">
+                  <Skeleton className="h-4 w-9" /><div className="flex flex-1 flex-col gap-2"><Skeleton className="h-4 w-2/3" /><Skeleton className="h-3 w-1/3" /></div>
                 </div>)}
               </div>}
 
@@ -1902,23 +1945,23 @@ export function App() {
                         onToggleRelated={(id) => setRelatedOpen((cur) => (cur === id ? null : id))}
                       />
                       {relatedOpen === item.id && relatedMap[item.id] ? (
-                        <div className="pop-enter border-b border-ink-100 bg-surface-hover px-3.5 py-2 sm:px-6">
-                          <div className="mb-1 text-[11px] font-medium text-ink-500">
+                        <div className="pop-enter flex flex-col gap-2 border-b bg-muted/50 px-4 py-3 md:px-6">
+                          <div className="text-xs font-medium text-muted-foreground">
                             {t("同一事件 / 福利的其他 {n} 条来源报道", { n: relatedMap[item.id]!.length })}
                           </div>
-                          <ul className="space-y-1">
+                          <ul className="flex flex-col gap-1.5">
                             {relatedMap[item.id]!.map((r) => (
-                              <li key={r.id} className="flex items-center gap-2 text-[12px]">
-                                <span className="w-20 shrink-0 truncate text-ink-500 sm:w-28">{r.sourceName ?? r.source_id}</span>
+                              <li key={r.id} className="flex items-center gap-2 text-sm">
+                                <span className="w-20 shrink-0 truncate text-muted-foreground sm:w-28">{r.sourceName ?? r.source_id}</span>
                                 <a
                                   href={r.url}
                                   target="_blank"
                                   rel="noreferrer"
-                                  className="truncate text-ink-700 hover:text-accent hover:underline"
+                                  className="truncate underline-offset-4 hover:underline"
                                 >
                                   {r.title}
                                 </a>
-                                <span className="shrink-0 font-mono text-[11px] text-ink-400">
+                                <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">
                                   {String(r.first_seen_at).slice(5, 16).replace("T", " ")}
                                 </span>
                               </li>
@@ -1933,10 +1976,8 @@ export function App() {
                 <div
                   key={`grid-${preset}-${viewMode}`}
                   className={
-                    "list-enter " +
-                    (viewMode === "grid3"
-                      ? "grid grid-cols-1 gap-3.5 px-3.5 py-3 md:grid-cols-2 xl:grid-cols-3 sm:px-6 sm:py-4"
-                      : "grid grid-cols-1 gap-3.5 px-3.5 py-3 md:grid-cols-2 sm:px-6 sm:py-4")
+                    "list-enter grid grid-cols-1 gap-4 p-4 md:grid-cols-2 md:p-6" +
+                    (viewMode === "grid3" ? " xl:grid-cols-3" : "")
                   }
                 >
                   {visible.map((item) => (
@@ -1958,19 +1999,23 @@ export function App() {
               )}
 
               {feedReady && !items.loading && !items.error && !visible.length && (
-                <div className="flex flex-col items-center gap-3 px-6 py-20 text-center">
-                  <Radar size={28} className="text-ink-300" />
-                  <div className="text-[17px] font-medium text-ink-900">{preset === "hidden" ? t("还没有已关闭的内容") : preset === "starred" ? t("还没有符合条件的收藏") : t("当前条件下暂无内容")}</div>
-                  <p className="max-w-md text-[13px] leading-relaxed text-ink-500">
-                    {preset === "hidden" ? t("列表里点“不想看”的内容会来到这里，需要时可恢复。") : preset === "starred" ? t("点资源旁的星标即可收藏；已收藏但未显示时，可先清除筛选。") : t("「{channel}」暂时没有匹配结果，可以清除条件或浏览全部收录。", { channel: presets.find((p) => p.key === preset)?.label ?? t("当前频道") })}
-                  </p>
-                  {/* 合规说明：当前频道里有对游客隐藏的分类（默认 pan/course），不再硬编码 preset==="pan" */}
-                  {guestMode && guestHidden.length > 0 && categoriesForPreset(preset, channels).some((cat) => guestHidden.includes(cat)) && <p className="max-w-md text-[12px] leading-relaxed text-ink-500">{t("网盘与网课条目的可见范围由站点访问策略决定；第三方分享请核对来源与版权。")}</p>}
-                  <div className="flex gap-2">
-                    {activeFilterCount > 0 && <button type="button" onClick={resetFilters} className="rounded-md border border-ink-200 px-4 py-2 text-[12px] font-medium text-ink-700 hover:bg-ink-100">{t("清除当前条件")}</button>}
-                    <button type="button" onClick={() => { resetFilters(); setPreset("all"); }} className="rounded-md bg-solid px-4 py-2 text-[12px] font-medium text-on-solid hover:bg-solid-hover">{t("浏览全部收录")}</button>
-                  </div>
-                </div>
+                <Empty>
+                  <EmptyHeader>
+                    <EmptyMedia variant="icon"><Radar /></EmptyMedia>
+                    <EmptyTitle>{preset === "hidden" ? t("还没有已关闭的内容") : preset === "starred" ? t("还没有符合条件的收藏") : t("当前条件下暂无内容")}</EmptyTitle>
+                    <EmptyDescription>
+                      {preset === "hidden" ? t("列表里点“不想看”的内容会来到这里，需要时可恢复。") : preset === "starred" ? t("点资源旁的星标即可收藏；已收藏但未显示时，可先清除筛选。") : t("「{channel}」暂时没有匹配结果，可以清除条件或浏览全部收录。", { channel: presets.find((p) => p.key === preset)?.label ?? t("当前频道") })}
+                    </EmptyDescription>
+                    {/* 合规说明：当前频道里有对游客隐藏的分类（默认 pan/course），不再硬编码 preset==="pan" */}
+                    {guestMode && guestHidden.length > 0 && categoriesForPreset(preset, channels).some((cat) => guestHidden.includes(cat)) && <EmptyDescription>{t("网盘与网课条目的可见范围由站点访问策略决定；第三方分享请核对来源与版权。")}</EmptyDescription>}
+                  </EmptyHeader>
+                  <EmptyContent>
+                    <div className="flex flex-wrap justify-center gap-2">
+                      {activeFilterCount > 0 && <Button type="button" variant="outline" size="sm" onClick={resetFilters}>{t("清除当前条件")}</Button>}
+                      <Button type="button" size="sm" onClick={() => { resetFilters(); setPreset("all"); }}>{t("浏览全部收录")}</Button>
+                    </div>
+                  </EmptyContent>
+                </Empty>
               )}
             </>
           )}
@@ -2192,14 +2237,18 @@ export function App() {
             />
           )}
 
-          {tab === "me" && !me && bootData && <div className="space-y-3 py-10">
-            <h2 className="text-[17px] font-semibold text-ink-950">{t("登录后查看账号与通知")}</h2>
-            <p className="text-[13px] text-ink-500">{t("未登录时，收藏和屏蔽保存在当前浏览器中。")}</p>
-            {bootData.loginEnabled && <button type="button" className="rounded-md bg-solid px-4 py-2 text-[13px] text-on-solid" onClick={() => { setAuthHash(null); setAuthOpen(true); }}>{t("登录")}</button>}
-            <button type="button" className="scope-link ml-3" onClick={() => handleTab("feed")}>{t("回到资源流")}</button>
+          {tab === "me" && !me && bootData && <div className="flex flex-col items-start gap-4 py-6">
+            <div className="flex flex-col gap-1">
+              <h2 className="text-2xl font-semibold tracking-tight">{t("登录后查看账号与通知")}</h2>
+              <p className="text-muted-foreground">{t("未登录时，收藏和屏蔽保存在当前浏览器中。")}</p>
+            </div>
+            <div className="flex items-center gap-2">
+              {bootData.loginEnabled && <Button type="button" onClick={() => { setAuthHash(null); setAuthOpen(true); }}>{t("登录")}</Button>}
+              <Button type="button" variant="link" onClick={() => handleTab("feed")}>{t("回到资源流")}</Button>
+            </div>
           </div>}
           {me && tab === "me" && bootData && (
-            <div className="space-y-3">
+            <div className="flex flex-col gap-6">
               <AccountPanel boot={bootData} />
               <UserPushPanel key={me.id} boot={bootData} />
             </div>
@@ -2309,19 +2358,19 @@ export function App() {
             />
           )}
           </Suspense>
-        </main>
+        </div>
 
-        <footer className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-ink-200 px-3.5 py-3 text-[12px] text-ink-400 sm:px-6">
+        <footer className="mt-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t px-4 py-4 text-xs text-muted-foreground md:px-6">
           <span>{t("资源雷达 · 多源聚合 · 浏览筛选与通知配置独立")}</span>
-          <a href={REPO_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-ink-500 hover:text-accent" aria-label={t("GitHub 主仓库")}><Github size={12} /> GitHub</a>
-          <span className="font-mono tabular-nums">
+          <a href={REPO_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-foreground" aria-label={t("GitHub 主仓库")}><Github className="size-3.5" /> GitHub</a>
+          <span className="tabular-nums">
             {t("{active} 条在库 · {unread} 条未读", { active: stats.data?.totals.active ?? 0, unread: stats.data?.totals.unread ?? 0 })}
           </span>
-          <span className="w-full text-[11px] leading-relaxed text-ink-400">
+          <span className="w-full leading-relaxed">
             {t("本站仅聚合公开渠道的资源标题与原始链接，不存储、不代理、不转存任何文件。如权利人认为内容侵权，请联系删除，本站将在收到通知后第一时间下架。")}
           </span>
         </footer>
-      </div>
+      </SidebarInset>
 
       {detail && (
         <ItemDetailDrawer
@@ -2364,8 +2413,6 @@ export function App() {
         />
       )}
 
-      <Toast message={toast} />
-
       {welcomeOpen && bootData && (
         <WelcomeModal
           boot={bootData}
@@ -2399,7 +2446,6 @@ export function App() {
       {/* 聚光灯导览：目标位置靠 data-tour 属性找，不侵入业务组件 */}
       {bootData && <TourOverlay open={tourOpen} steps={tourStepList} onClose={closeTour} />}
 
-      
-    </div>
+    </SidebarProvider>
   );
 }
