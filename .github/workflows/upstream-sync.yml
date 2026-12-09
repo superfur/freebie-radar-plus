@@ -1,0 +1,66 @@
+name: Upstream sync check
+
+# 每周一检查原仓库有没有新提交；有就开（或更新）一个 issue 提醒同步。
+# 只提醒、不自动合并：界面已整体重写，上游的界面改动要人工跟进。
+# 注意：定时任务只在仓库的默认分支上生效。
+on:
+  schedule:
+    - cron: "0 1 * * 1" # 每周一 09:00（北京时间）
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+env:
+  UPSTREAM_URL: https://github.com/ZiChuanLan/freebie-radar.git
+  OUR_BRANCH: plus
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.OUR_BRANCH }}
+          fetch-depth: 0
+
+      - name: Compare with upstream
+        id: cmp
+        run: |
+          git remote add upstream "$UPSTREAM_URL"
+          git fetch upstream --tags --quiet
+          behind=$(git rev-list --count HEAD..upstream/main)
+          echo "behind=$behind" >> "$GITHUB_OUTPUT"
+          base=$(git merge-base HEAD upstream/main)
+          {
+            echo "原仓库比 \`$OUR_BRANCH\` 分支多 **$behind** 个提交（最新：$(git describe --tags --always upstream/main)）。"
+            echo
+            echo "### 新提交"
+            git log --date=short --format='- %ad `%h` %s' HEAD..upstream/main | head -60
+            echo
+            echo "### 改动的文件（按目录）"
+            echo '```'
+            git diff --name-only "$base" upstream/main | awk -F/ '{k=($1=="src")?$1"/"$2:$1; n[k]++} END{for(k in n)printf "%3d %s\n", n[k], k}' | sort -rn
+            echo '```'
+            echo
+            echo "### 界面改动（要在 shadcn 界面里手工跟进）"
+            echo '```'
+            git diff --name-only "$base" upstream/main | grep '^src/web/' || echo "无"
+            echo '```'
+            echo
+            echo "本地执行 \`bash scripts/sync-upstream.sh\` 看详细报告，\`--merge\` 开始合并。"
+          } > body.md
+
+      - name: Open or update reminder issue
+        if: steps.cmp.outputs.behind != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="同步上游更新"
+          n=$(gh issue list --state open --search "in:title $title" --json number --jq '.[0].number // empty')
+          if [ -n "$n" ]; then
+            gh issue edit "$n" --body-file body.md
+          else
+            gh issue create --title "$title" --body-file body.md
+          fi
