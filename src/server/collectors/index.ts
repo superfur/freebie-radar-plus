@@ -28,7 +28,7 @@ import { githubCollector } from "./github.ts";
 import { rssCollector } from "./rss.ts";
 import { telegramCollector } from "./telegram.ts";
 import { gamerpowerCollector } from "./gamerpower.ts";
-import { xianbaoCollector } from "./xianbao.ts";
+import { xianbaoCollector, xianbaoLifeCollector } from "./xianbao.ts";
 import { epicCollector } from "./epic.ts";
 import { gogCollector } from "./gog.ts";
 import { steamCollector } from "./steam.ts";
@@ -51,7 +51,7 @@ export const COLLECTORS: Collector[] = [
   gamerpowerCollector, epicCollector, gogCollector, steamCollector, cheapsharkCollector, bskyCollector, openrouterCollector, cctvCollector, cookieIngestCollector,
   ngaCollector, biliCollector, weiboCollector,
   // freebie-radar-plus 新增
-  xianbaoCollector,
+  xianbaoCollector, xianbaoLifeCollector,
 ];
 const BY_KIND = new Map(COLLECTORS.map((c) => [c.kind, c]));
 
@@ -297,7 +297,10 @@ export const SEEDS: SourceSeed[] = [
   { id: "tg-channels", name: "Telegram 羊毛频道", kind: "telegram", enabled: false, config: { channels: [] } },
 
   // === freebie-radar-plus 新增：大众羊毛（电商 / 外卖 / 支付）===
-  { id: "xianbao-push", name: "线报酷 · 电商与生活线报", kind: "xianbao", enabled: true, intervalSec: 600, config: { limit: 20 } },
+  // 线报酷官方公开接口（限流 60 次/分/接口）：每轮每个栏目请求一次
+  { id: "xianbao-push", name: "线报酷 · 电商好单线报", kind: "xianbao", enabled: true, intervalSec: 600, config: { cates: ["haodan", "weibo"], limit: 30 } },
+  { id: "xianbao-zuanke", name: "线报酷 · 银行支付与活动线报", kind: "xianbao", enabled: true, intervalSec: 900, config: { categoryHint: "cashback", cates: ["zuankeba", "xinzuanba"], limit: 30 } },
+  { id: "xianbao-life", name: "线报酷 · 外卖打车酒店长期活动", kind: "xianbao-life", enabled: true, intervalSec: 21600, config: { pageSize: 100 } },
 ];
 
 /** 供本机 Playwright 采集器把结果回传到服务器；同时补写 runs / sources 状态，保证 /status 有记录。 */
