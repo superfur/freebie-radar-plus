@@ -1,6 +1,6 @@
 import { DEAL_HINT, isNoiseTitle, OPENSOURCE_HINT, PROMO_HINT } from "./noise.ts";
 import { readEvidence, structuralKind } from "./classify.ts";
-import { KIND_LABEL, KIND_SET, isContentKind, type ContentKind } from "../../shared/taxonomy.ts";
+import { KIND_LABEL, KIND_SET, isConsumerCategory, isContentKind, type ContentKind } from "../../shared/taxonomy.ts";
 import { contentSignals } from "./evidence.ts";
 import { guessObtain } from "./obtain.ts";
 
@@ -170,7 +170,7 @@ function coerceNonNewsKind(fallbackInput: Parameters<typeof guessKind>[0]): Cont
   return guessed === "noise" || (guessed === "news" && !isAuthoritativeNewsSource(fallbackInput.sourceId, fallbackInput.kindHint)) ? "info" : guessed;
 }
 
-const TRADE_LIKE_CATEGORIES = new Set(["trade", "carpool", "goods"]);
+const TRADE_LIKE_CATEGORIES = new Set(["trade", "carpool", "goods", "coupon", "takeout", "cashback"]);
 
 /**
  * 分类与形态的一致性约束（最后一道闸）。
@@ -203,7 +203,7 @@ export function alignKindWithCategory(
   // 交易/拼车：分类已确认是明盘转让或发车，形态就是 deal
   if (category === "trade" || category === "carpool") return "deal";
   // goods（实物/优惠）默认不是资讯：AI 没给形态时按价格/免费信号落位
-  if (category === "goods" && kind === "info") {
+  if (isConsumerCategory(category) && kind === "info") {
     if (signals.claim) return "freebie";
     if (paidish) return "deal";
     // 注意：obtain=free 只代表「没检测到价格」，不是福利证据；

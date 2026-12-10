@@ -24,6 +24,8 @@ const okChannel = (patch: Record<string, unknown> = {}) => ({
 const FACTORY_QUERY: Record<string, Record<string, string>> = {
   verified: { unexpired: "1", aiOnly: "1", kind: "freebie", obtain: "free,conditional", maxAgeDays: "7", excludeCategory: "pan,course,offline,lottery,opensource" },
   free: {},
+  // freebie-radar-plus 新增的「大众羊毛」频道
+  mass: { unexpired: "1", hideRejected: "1", category: "goods,coupon,takeout,cashback" },
   offline: { unexpired: "1", hideRejected: "1", category: "offline" },
   news: { hideRejected: "1", kind: "news", excludeCategory: "pan,course" },
   opensource: { hideRejected: "1", kind: "opensource", excludeCategory: "pan,course" },
@@ -160,11 +162,11 @@ test("改过分类的出厂频道保留时效/形态口径，并按新集合重�
   assert.equal(q.excludeCategory, "pan");
 });
 
-test("categoriesForPreset：出厂真福利 15 项、未知 preset 全部分类", () => {
-  // FREEBIE_CATEGORY_KEYS 有 17 项，其中出现在排除里的只有 lottery 与 opensource → 15
-  assert.equal(categoriesForPreset("verified").length, 15);
+test("categoriesForPreset：出厂真福利 18 项、未知 preset 全部分类", () => {
+  // FREEBIE_CATEGORY_KEYS 有 20 项（含 plus 新增的 coupon/takeout/cashback），其中出现在排除里的只有 lottery 与 opensource → 18
+  assert.equal(categoriesForPreset("verified").length, 18);
   assert.equal(categoriesForPreset("verified").includes("lottery"), false);
-  assert.equal(categoriesForPreset("nope").length, 26);
+  assert.equal(categoriesForPreset("nope").length, 29);
 });
 
 /* ------------------------------------------------------------------ *
@@ -529,9 +531,9 @@ const itemIds = async (query: string) => {
   return { total: body.total, ids: body.items.map((item) => item.external_id).sort() };
 };
 
-test("taxonomy 默认返回 8 条出厂频道：顺序、labelStyle、free 隐藏", async () => {
+test("taxonomy 默认返回 9 条出厂频道：顺序、labelStyle、free 隐藏", async () => {
   const body = await readTaxonomy();
-  assert.deepEqual(body.channels.map((ch) => ch.key), ["verified", "free", "offline", "news", "opensource", "deal", "info", "pan"]);
+  assert.deepEqual(body.channels.map((ch) => ch.key), ["verified", "free", "offline", "news", "opensource", "deal", "info", "pan", "mass"]);
   assert.deepEqual(body.defaultChannels.map((ch) => ch.key), body.channels.map((ch) => ch.key));
   assert.equal(body.channels.find((ch) => ch.key === "news")?.labelStyle, "news");
   assert.equal(body.channels.find((ch) => ch.key === "info")?.labelStyle, "news");
@@ -550,7 +552,7 @@ test("PUT 合法配置：归一化返回、taxonomy 反映、条目/RSS 同口�
   assert.deepEqual(saved.channels.map((ch) => ch.order), [0, 1]);
   assert.deepEqual(saved.channels[0]?.exclude, ["pan"]);
   assert.equal(saved.channels[1]?.labelStyle, "category");
-  assert.equal(saved.defaultChannels.length, 8);
+  assert.equal(saved.defaultChannels.length, 9);
 
   const taxonomy = await readTaxonomy();
   assert.deepEqual(taxonomy.channels.map((ch) => ch.key), ["verified", "ai-cloud"]);

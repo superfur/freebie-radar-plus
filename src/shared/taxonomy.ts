@@ -33,6 +33,9 @@ export const CATEGORY_KEYS = [
   "tech",
   "news",
   "goods",
+  "coupon",
+  "takeout",
+  "cashback",
   "lottery",
   "offline",
   "invite",
@@ -64,6 +67,9 @@ const CATEGORY_LABEL_BY_KEY = {
   tech: "科技动态",
   news: "综合资讯",
   goods: "实物/优惠",
+  coupon: "电商好价",
+  takeout: "外卖/到店",
+  cashback: "支付/返利",
   lottery: "抽奖/抽选",
   offline: "实物福利",
   invite: "邀请码",
@@ -97,6 +103,9 @@ export const CATEGORY_DESC: Record<Category, string> = {
   tech: "科技前沿 / 芯片 / 互联网 / 航天新能源",
   news: "综合快讯与其它资讯",
   goods: "生活羊毛 / 优惠券 / 话费红包 / 实物",
+  coupon: "电商平台的优惠券 / 神价 / 百亿补贴 / 满减凑单（京东、淘宝、天猫、拼多多等）",
+  takeout: "外卖红包 / 奶茶咖啡快餐券 / 团购与到店 / 打车和电影票优惠",
+  cashback: "支付立减金 / 银行卡与信用卡活动 / 云闪付、支付宝、微信优惠 / 返利返现 / 消费券",
   lottery: "免费参与但结果不确定的抽奖 / Sweepstakes / 抽选活动（不计入确定福利）",
   offline: "实物福利：线下到店领取（门店/快闪/展会）或线上免费领实物与生活福利（食品/日用品/书/话费/红包/会员）；纯资讯、抽检通报、租房组队不算",
   invite: "邀请码 / 开放注册 / 内测资格",
@@ -107,13 +116,19 @@ export const CATEGORY_DESC: Record<Category, string> = {
 };
 
 /** 大类分组：前端下拉与推送白名单用同一套分组，和主页频道口径一致。 */
-export type CategoryGroupKey = "freebie" | "tech" | "content" | "news" | "other";
+export type CategoryGroupKey = "freebie" | "life" | "tech" | "content" | "news" | "other";
 
 export const CATEGORY_GROUPS: { key: CategoryGroupKey; label: string; categories: Category[] }[] = [
   {
     key: "freebie",
     label: "福利与交易",
     categories: ["ai", "cloud", "vps", "domain", "software", "media", "game", "carpool", "trade", "goods", "lottery", "offline", "invite"],
+  },
+  {
+    // freebie-radar-plus 新增：大众电商与生活类羊毛（goods 仍留在「福利与交易」，不改原分组）
+    key: "life",
+    label: "大众羊毛",
+    categories: ["coupon", "takeout", "cashback"],
   },
   {
     key: "tech",
@@ -136,6 +151,16 @@ export const CATEGORY_GROUPS: { key: CategoryGroupKey; label: string; categories
     categories: ["other"],
   },
 ];
+
+/**
+ * 消费类分类：都是「买东西更划算 / 领生活福利」，形态判定与 goods 走同一套规则
+ * （有价格或促销才算好价，有领取证据才算福利，测评文降级）。
+ */
+export const CONSUMER_CATEGORIES: ReadonlySet<string> = new Set<string>(["goods", "coupon", "takeout", "cashback"]);
+
+export function isConsumerCategory(value: unknown): boolean {
+  return typeof value === "string" && CONSUMER_CATEGORIES.has(value);
+}
 
 export const CATEGORY_SET: ReadonlySet<string> = new Set<string>(CATEGORY_KEYS);
 

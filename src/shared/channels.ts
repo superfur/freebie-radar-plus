@@ -64,11 +64,12 @@ export const CHANNEL_DEFAULT_QUERY: Record<string, Record<string, string>> = {
   info: { hideRejected: "1", kind: "info" },
   // 全部白嫖：今天就是「无默认筛选的全站流」，保持空对象
   free: {},
+  mass: { unexpired: "1", hideRejected: "1", category: "goods,coupon,takeout,cashback" },
 };
 
 /** 真福利/白嫖频道的分类集合：网盘、网课、实物福利各有独立频道，不混进来。 */
 export const FREEBIE_CATEGORY_KEYS: Category[] = [
-  "ai", "software", "game", "cloud", "vps", "domain", "media", "design", "dev", "edu", "goods", "lottery", "invite", "opensource", "security", "hardware", "other",
+  "ai", "software", "game", "cloud", "vps", "domain", "media", "design", "dev", "edu", "goods", "coupon", "takeout", "cashback", "lottery", "invite", "opensource", "security", "hardware", "other",
 ];
 
 /**
@@ -86,9 +87,11 @@ export const DEFAULT_CHANNELS: ChannelConfig[] = [
   // （「开源」「好价」）：合并成一份后以用户看惯的 tab 为准。推送规则面板曾按 taxonomy 的 label 渲染，
   // 所以「套用频道」按钮上的名字会跟着变，这是刻意对齐，不是回归。
   { key: "opensource", label: "开源项目", categories: ["ai", "dev", "opensource", "security", "cloud", "vps", "software", "tech", "design", "hardware", "edu", "other"], exclude: ["pan", "course"], visible: true, order: 4, labelStyle: "category" },
-  { key: "deal", label: "黑五/好价", categories: ["vps", "carpool", "trade", "game", "software", "cloud", "domain", "ai", "media", "hardware", "goods", "design", "dev", "security", "edu", "other"], exclude: ["pan", "course"], visible: true, order: 5, labelStyle: "category" },
+  { key: "deal", label: "黑五/好价", categories: ["vps", "carpool", "trade", "game", "software", "cloud", "domain", "ai", "media", "hardware", "goods", "coupon", "takeout", "cashback", "design", "dev", "security", "edu", "other"], exclude: ["pan", "course"], visible: true, order: 5, labelStyle: "category" },
   { key: "info", label: "行业资讯", categories: ["finance", "stock", "tech", "ai", "dev", "hardware", "security", "cloud", "software", "game", "opensource", "design", "edu", "news", "goods", "other"], exclude: ["pan", "course"], visible: true, order: 6, labelStyle: "news" },
   { key: "pan", label: "网盘/网课", categories: ["pan", "course"], exclude: [], visible: true, order: 7, labelStyle: "category" },
+  // freebie-radar-plus 新增：大众电商 / 外卖到店 / 支付返利，排在原有频道之后，不改它们的顺序
+  { key: "mass", label: "大众羊毛", categories: ["goods", "coupon", "takeout", "cashback"], exclude: [], visible: true, order: 8, labelStyle: "category" },
 ];
 
 const CHANNEL_KEY_PATTERN = /^[a-z0-9][a-z0-9-]{0,23}$/;
