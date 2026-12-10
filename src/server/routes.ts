@@ -1548,6 +1548,8 @@ export function registerApi(app: Hono) {
     const method = c.req.method;
 
     if (path.startsWith("/api/ingest")) return next();
+    // freebie-radar-plus：本机定时任务的取审 / 写回接口自带 PLUS_REVIEW_TOKEN 校验
+    if (path.startsWith("/api/plus/review/")) return next();
     if (path.startsWith("/api/auth/") || path === "/api/site/bootstrap") return next();
 
     // 登录墙：未登录访客连读接口都拿不到（管理员用 ADMIN_TOKEN 时不受影响）

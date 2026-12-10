@@ -19,6 +19,7 @@ import {
   Sparkles,
   Zap,
 } from "lucide-react";
+import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -884,14 +885,54 @@ export function AiPanel({
 
         <CardContent>
           <FieldGroup className="gap-6">
-            {s.localClaude && (
+            {s.localClaude && (s.localModes ?? []).length > 1 && (
+              <Field className="gap-2">
+                <FieldLabel>{t("用哪个 Claude")}</FieldLabel>
+                <ToggleGroup
+                  type="single"
+                  variant="outline"
+                  value={s.localMode ?? ""}
+                  onValueChange={(mode) => {
+                    if (!mode || mode === s.localMode) return;
+                    void fetch("/api/plus/ai-mode", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode }) })
+                      .then(async (res) => {
+                        if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? t("切换失败"));
+                        toast(t("已切换"));
+                        reload();
+                      })
+                      .catch((err: unknown) => toast(err instanceof Error ? err.message : t("切换失败")));
+                  }}
+                  className="w-fit"
+                >
+                  <ToggleGroupItem value="bridge">{t("命令行的订阅（实时）")}</ToggleGroupItem>
+                  <ToggleGroupItem value="pull">{t("Claude 应用的订阅（定时）")}</ToggleGroupItem>
+                </ToggleGroup>
+                <FieldDescription>{t("两种用的是两个不同的登录。实时：新内容一入库就审；定时：由 Claude 应用里的定时任务分批来取，站点自己不调用 AI。切换立即生效。")}</FieldDescription>
+              </Field>
+            )}
+            {s.localClaude && s.localMode === "pull" && (
+              <Alert>
+                <Bot />
+                <AlertTitle>{t("由 Claude 应用的定时任务审核")}</AlertTitle>
+                <AlertDescription>
+                  {t("站点不调用 AI，也不使用任何 API Key。应用里的定时任务 radar-review 每次运行会取走待审条目并写回判定。")}
+                  {" "}
+                  {t("最近 {h} 小时内还有 {n} 条待审。", { h: s.localReview?.windowHours ?? 48, n: s.localReview?.pending ?? 0 })}
+                  {" "}
+                  {s.localReview?.last
+                    ? t("上次写回：{time}，{saved} 条（拒绝 {rejected} 条）。", { time: new Date(s.localReview.last.at).toLocaleString("zh-CN", { hour12: false }), saved: s.localReview.last.saved, rejected: s.localReview.last.rejected })
+                    : t("还没有写回过。")}
+                </AlertDescription>
+              </Alert>
+            )}
+            {s.localClaude && s.localMode !== "pull" && (
               <Alert>
                 <Bot />
                 <AlertTitle>{t("正在使用本机的 Claude Code")}</AlertTitle>
                 <AlertDescription>{t("AI 请求经本机的桥接程序交给已登录的 Claude Code，不使用也不保存任何 API Key。模型在下面切换；每次调用约 10 到 30 秒，会消耗你的 Claude 额度。")}</AlertDescription>
               </Alert>
             )}
-            {s.localClaude && (
+            {s.localClaude && s.localMode !== "pull" && (
               <Field className="gap-2">
                 <FieldLabel>{t("模型")}</FieldLabel>
                 <ToggleGroup

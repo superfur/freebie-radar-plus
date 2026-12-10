@@ -2,7 +2,7 @@ import { config } from "../config.ts";
 import { normalizeAiProtocol, type AiProtocol } from "../../shared/ai-protocol.ts";
 import { normalizeModelProfile, type AiModelProfile } from "../../shared/ai-model.ts";
 import { requestAiText } from "./ai-client.ts";
-import { LOCAL_AI_MODELS, applyLocalAi, isLocalAiModel, localAiBridge } from "./local-ai.ts";
+import { LOCAL_AI_MODELS, applyLocalAi, availableLocalAiModes, isLocalAiModel, localAiBridge, localAiMode, localReviewStatus } from "./local-ai.ts";
 import { lookup } from "node:dns/promises";
 import { assertPublicEndpoint, discoverModels, pinnedFetch, ModelDiscoveryError, type DiscoveredModel } from "./model-catalog.ts";
 import { all, get, run } from "../db.ts";
@@ -238,9 +238,12 @@ function storedAiSettings(): AiSettings {
 /** 生效的设置：本机 Claude Code 模式下，端点 / 模型 / 口令由环境变量决定（见 local-ai.ts） */
 export function getAiSettings(): AiSettings {
   const stored = storedAiSettings();
-  const bridge = localAiBridge();
+  const mode = localAiMode();
+  if (!mode) return stored;
+  // 定时任务方式：站点自己不调 AI（没有端点 → aiReady 为 false），新条目留在待审里等会话来取
+  if (mode === "pull") return { ...stored, protocol: "", baseUrl: "", apiKey: "", model: "", profile: undefined, reasoningLevel: "" };
+  const bridge = localAiBridge()!;
   // 本机模式不依赖 AI_BASE_URL：没存过设置时 enabled 的默认值是 false，这里视为开启
-  if (!bridge) return stored;
   const hasRow = Boolean(get<{ value: string }>("SELECT value FROM settings WHERE key = ?", SETTINGS_KEY));
   return applyLocalAi(hasRow ? stored : { ...stored, enabled: true }, bridge);
 }
@@ -250,7 +253,7 @@ export function getAiSettings(): AiSettings {
  * @returns 是否真的清掉了一个密钥
  */
 export function purgeStoredAiKeyForLocalMode(): boolean {
-  if (!localAiBridge()) return false;
+  if (!localAiMode()) return false;
   const stored = storedAiSettings();
   if (!stored.apiKey && !stored.baseUrl && (!stored.model || isLocalAiModel(stored.model))) return false;
   const hadKey = Boolean(stored.apiKey);
@@ -264,7 +267,7 @@ export function purgeStoredAiKeyForLocalMode(): boolean {
 }
 
 export function saveAiSettings(patch: Partial<AiSettings>): AiSettings {
-  const local = localAiBridge();
+  const local = localAiMode();
   const cur = storedAiSettings();
   // 本机模式下连接相关的字段不接受网页提交，也不落库
   const next = local
@@ -355,18 +358,23 @@ export function publicAiSettings(s = getAiSettings()) {
     aiDedupEnabled: s.aiDedupEnabled,
     aiDedupWindowHours: s.aiDedupWindowHours,
     // 本机 Claude Code 模式：没有服务商密钥这回事，桥接口令不对外显示
-    localClaude: Boolean(localAiBridge()),
-    /** 本机模式下可切换的模型；非本机模式为空数组 */
-    localModels: localAiBridge() ? [...LOCAL_AI_MODELS] : [],
-    hasKey: localAiBridge() ? false : Boolean(s.apiKey),
-    keyHint: localAiBridge() || !s.apiKey ? "" : "••••" + s.apiKey.slice(-4),
+    localClaude: Boolean(localAiMode()),
+    /** 当前生效的本机方式（bridge = 命令行，pull = Claude 应用的定时任务）与这台机器上配置好的方式 */
+    localMode: localAiMode(),
+    localModes: availableLocalAiModes(),
+    /** 命令行方式下可切换的模型；其它情况为空数组 */
+    localModels: localAiMode() === "bridge" ? [...LOCAL_AI_MODELS] : [],
+    /** 定时任务方式的进度 */
+    localReview: localAiMode() === "pull" ? localReviewStatus() : null,
+    hasKey: localAiMode() ? false : Boolean(s.apiKey),
+    keyHint: localAiMode() || !s.apiKey ? "" : "••••" + s.apiKey.slice(-4),
     ready: aiReady(s),
     promptIsDefault: !s.systemPrompt.trim(),
     defaultPrompt: DEFAULT_PROMPT,
   };
 }
 
-function buildSystemPrompt(s: AiSettings): string {
+export function buildSystemPrompt(s: AiSettings): string {
   const custom = s.systemPrompt.trim();
   const parts: string[] = [custom || DEFAULT_PROMPT];
   // 自定义/云端 system prompt 也要补分类清单，否则模型不知道 category 能取哪些值
@@ -555,7 +563,10 @@ export async function testAiConnection(
   error?: string;
 }> {
   const cur = getAiSettings();
-  const local = localAiBridge();
+  if (localAiMode() === "pull") {
+    return { ok: false, ms: 0, model: "", results: [], error: "当前是「Claude 应用定时任务」方式，站点不直接调用 AI，没有可测试的连接；在应用里对任务点一次 Run now 来验证" };
+  }
+  const local = localAiMode() === "bridge" ? localAiBridge() : null;
   const s: AiSettings = local
     // 本机模式：目标固定是环境变量里的桥接地址，不采用调用方草稿里的端点 / 模型 / 密钥
     ? applyLocalAi({ ...normalizeSettings({ ...draft, apiKey: undefined, baseUrl: undefined, model: isLocalAiModel(draft?.model) ? draft.model : undefined, protocol: undefined }, cur), enabled: true }, local)
@@ -717,7 +728,7 @@ export function resolveDraftKey(rawBody: unknown, draftBaseUrl: string, cur: AiS
 export async function listAvailableModels(
   draft?: Partial<AiSettings>,
 ): Promise<{ ok: boolean; models: DiscoveredModel[]; error?: string }> {
-  if (localAiBridge()) return { ok: false, models: [], error: "本机 Claude Code 模式下请直接在上方切换模型" };
+  if (localAiMode()) return { ok: false, models: [], error: "本机 Claude Code 模式下请直接在上方切换模型" };
   const cur = getAiSettings();
   const s = normalizeSettings(draft ?? {}, cur);
   if (!s.baseUrl.trim()) return { ok: false, models: [], error: "请先填写 API 端点" };

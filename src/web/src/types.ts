@@ -253,6 +253,12 @@ learnFromFeedback: boolean;
   localClaude?: boolean;
   /** 本机模式下可切换的模型 */
   localModels?: string[];
+  /** 当前生效的本机方式：bridge = 命令行的 Claude Code（实时），pull = Claude 应用的定时任务（批量） */
+  localMode?: "bridge" | "pull" | null;
+  /** 这台机器上配置好的方式 */
+  localModes?: ("bridge" | "pull")[];
+  /** 定时任务方式的进度 */
+  localReview?: { pending: number; windowHours: number; last: { at: string; saved: number; rejected: number; model: string } | null } | null;
   ready: boolean;
   promptIsDefault: boolean;
   defaultPrompt: string;

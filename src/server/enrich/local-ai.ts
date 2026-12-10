@@ -9,6 +9,7 @@
  *   - 每次调用要起一个 claude 进程，比直连接口慢得多，所以放宽超时、压低并发。
  */
 import type { AiSettings } from "./ai-settings.ts";
+import { get, run } from "../db.ts";
 
 export type LocalAiBridge = { baseUrl: string; token: string; model: string };
 
@@ -54,4 +55,77 @@ export function applyLocalAi(s: AiSettings, bridge: LocalAiBridge): AiSettings {
     timeoutSec: LOCAL_AI_TIMEOUT_SEC,
     concurrency: Math.min(s.concurrency, LOCAL_AI_MAX_CONCURRENCY),
   };
+}
+
+/* ------------------------------------------------------------------ *
+ * 两种本机方式，可在网页「AI 引擎」里切换
+ *   bridge  命令行的 Claude Code：站点实时调用宿主机上的桥接程序（PLUS_AI_BRIDGE_URL）
+ *   pull    Claude 应用的定时任务：站点不调 AI，应用里的会话定时来取待审条目、写回判定（PLUS_REVIEW_TOKEN）
+ * 两种用的是两个不同的登录 / 订阅。同一时刻只有一种生效，避免同一批条目被审两遍。
+ * ------------------------------------------------------------------ */
+
+export type LocalAiMode = "bridge" | "pull";
+
+const MODE_KEY = "plus_ai_mode";
+export const LOCAL_REVIEW_LAST_KEY = "plus_review_last";
+
+/** 定时任务取审用的口令：只能取待审条目和写回判定，拿不到管理权限 */
+export function localReviewToken(env: NodeJS.ProcessEnv = process.env): string | null {
+  const token = (env.PLUS_REVIEW_TOKEN ?? "").trim();
+  return token.length >= 16 ? token : null;
+}
+
+/** 只审最近多少小时入库的条目：更早的线报已经过了时效，不值得花额度 */
+export function localReviewWindowHours(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number((env.PLUS_REVIEW_WINDOW_HOURS ?? "").trim());
+  return Number.isFinite(n) && n >= 1 && n <= 720 ? n : 48;
+}
+
+/** 这台机器上配置好了哪几种方式 */
+export function availableLocalAiModes(env: NodeJS.ProcessEnv = process.env): LocalAiMode[] {
+  const modes: LocalAiMode[] = [];
+  if (localAiBridge(env)) modes.push("bridge");
+  if (localReviewToken(env)) modes.push("pull");
+  return modes;
+}
+
+/** 当前生效的方式：网页上选过且仍然可用就用选的，否则取第一个可用的；都没配置返回 null（回到填端点和密钥的原方式） */
+export function localAiMode(env: NodeJS.ProcessEnv = process.env): LocalAiMode | null {
+  const modes = availableLocalAiModes(env);
+  if (!modes.length) return null;
+  let chosen: string | undefined;
+  try {
+    chosen = get<{ value: string }>("SELECT value FROM settings WHERE key = ?", MODE_KEY)?.value;
+  } catch { /* 库还没建好时按默认 */ }
+  return modes.find((m) => m === chosen) ?? modes[0]!;
+}
+
+export function setLocalAiMode(mode: unknown): { ok: true; mode: LocalAiMode } | { ok: false; error: string } {
+  const modes = availableLocalAiModes();
+  if (mode !== "bridge" && mode !== "pull") return { ok: false, error: "mode 只能是 bridge 或 pull" };
+  if (!modes.includes(mode)) {
+    return { ok: false, error: mode === "bridge" ? "还没配置命令行桥接（PLUS_AI_BRIDGE_URL）" : "还没配置定时任务口令（PLUS_REVIEW_TOKEN）" };
+  }
+  run(
+    "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+    MODE_KEY, mode, new Date().toISOString(),
+  );
+  return { ok: true, mode };
+}
+
+/** 定时任务方式的进度：窗口内还有多少条没审、上一次写回的情况 */
+export function localReviewStatus(now = new Date()): { pending: number; windowHours: number; last: { at: string; saved: number; rejected: number; model: string } | null } {
+  const windowHours = localReviewWindowHours();
+  const since = new Date(now.getTime() - windowHours * 3_600_000).toISOString();
+  let pending = 0;
+  let last = null;
+  try {
+    pending = get<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM items WHERE status = 'active' AND deleted_at IS NULL AND ai_reviewed_at IS NULL AND first_seen_at >= ? AND id NOT IN (SELECT item_id FROM blocked_items)",
+      since,
+    )?.n ?? 0;
+    const raw = get<{ value: string }>("SELECT value FROM settings WHERE key = ?", LOCAL_REVIEW_LAST_KEY)?.value;
+    if (raw) last = JSON.parse(raw) as { at: string; saved: number; rejected: number; model: string };
+  } catch { /* 统计失败不影响设置页 */ }
+  return { pending, windowHours, last };
 }

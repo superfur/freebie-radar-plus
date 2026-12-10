@@ -46,6 +46,19 @@ export const EN_PLUS: Record<string, string> = {
   "AI 请求经本机的桥接程序交给已登录的 Claude Code，不使用也不保存任何 API Key。模型在下面切换；每次调用约 10 到 30 秒，会消耗你的 Claude 额度。":
     "AI requests go through the local bridge to your signed-in Claude Code; no API key is used or stored. Switch the model below. Each call takes about 10 to 30 seconds and uses your Claude quota.",
   "模型": "Model",
+  "用哪个 Claude": "Which Claude",
+  "切换失败": "Switch failed",
+  "已切换": "Switched",
+  "命令行的订阅（实时）": "CLI subscription (real time)",
+  "Claude 应用的订阅（定时）": "Claude app subscription (scheduled)",
+  "两种用的是两个不同的登录。实时：新内容一入库就审；定时：由 Claude 应用里的定时任务分批来取，站点自己不调用 AI。切换立即生效。":
+    "The two use different logins. Real time: new items are reviewed as they arrive. Scheduled: a scheduled task in the Claude app fetches them in batches and the site makes no AI calls itself. Switching takes effect immediately.",
+  "由 Claude 应用的定时任务审核": "Reviewed by a scheduled task in the Claude app",
+  "站点不调用 AI，也不使用任何 API Key。应用里的定时任务 radar-review 每次运行会取走待审条目并写回判定。":
+    "The site makes no AI calls and uses no API key. Each run of the radar-review scheduled task in the app fetches pending items and writes verdicts back.",
+  "最近 {h} 小时内还有 {n} 条待审。": "{n} items from the last {h} hours are waiting for review.",
+  "上次写回：{time}，{saved} 条（拒绝 {rejected} 条）。": "Last write-back: {time}, {saved} items ({rejected} rejected).",
+  "还没有写回过。": "Nothing has been written back yet.",
   "haiku 最快最省额度，sonnet 判定更稳，opus 最强但最慢最费额度。选好后点下方「保存配置」生效。":
     "haiku is fastest and cheapest, sonnet judges more reliably, opus is strongest but slowest and most expensive. Pick one, then click Save below.",
 };
