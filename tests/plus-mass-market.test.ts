@@ -33,34 +33,56 @@ test("消费类分类共用 goods 的测评降级：没价格没促销的测评�
   assert.equal(isConsumerCategory("vps"), false);
 });
 
-import { mapXianbaoTip, xianbaoCategoryHint } from "../src/server/collectors/xianbao.ts";
+import { mapXianbaoLifeOffer, mapXianbaoTip, xianbaoCategoryHint } from "../src/server/collectors/xianbao.ts";
 
 test("线报酷：栏目名映射到分类提示", () => {
-  assert.equal(xianbaoCategoryHint("好单线报-食品饮料-外卖团购"), "takeout");
+  assert.equal(xianbaoCategoryHint("好单线报-生活服务-外卖团购"), "takeout");
   assert.equal(xianbaoCategoryHint("好单线报-运动户外-京东"), "coupon");
   assert.equal(xianbaoCategoryHint("微博线报-银行活动"), "cashback");
-  assert.equal(xianbaoCategoryHint("微博超话"), null);
+  assert.equal(xianbaoCategoryHint("赚客吧"), null);
 });
 
-test("线报酷：一条线报转成标准条目，坏数据丢弃", () => {
+test("线报酷：官方接口的一条线报转成标准条目，坏数据丢弃", () => {
   const item = mapXianbaoTip({
-    id: 7712482, title: " 太粮华稻五常大米 33.89元 ", content: "拼多多该商品正在促销，\n最终到手价33.89元/件", shijianchuo: 1796862067,
+    id: 7712569, title: " TCL自营空调 3199元 ", content: "3199元\nTCL自营空调", published_at: 1796863270,
     content_html: '<p>x</p><img referrerpolicy="no-referrer" src="https://img.example.com/a.jpg?x=1&amp;y=2">',
-    catename: "好单线报-食品饮料-拼多多", cate_names: ["食品饮料"], subcate_names: ["米面粮油"], price: 33.89, louzhu: "发报员G", url: "/haodan/7712482.html",
+    category: { id: 30, name: "好单线报-家用电器-京东" }, price: 3199, author: "发报员Z", url: "https://new.xianbao.fun/haodan/7712569.html",
   });
   assert.ok(item);
-  assert.equal(item.externalId, "7712482");
-  assert.equal(item.url, "https://new.xianbao.fun/haodan/7712482.html");
-  assert.equal(item.title, "太粮华稻五常大米 33.89元");
-  assert.equal(item.summary, "拼多多该商品正在促销， 最终到手价33.89元/件");
+  assert.equal(item.externalId, "7712569");
+  assert.equal(item.url, "https://new.xianbao.fun/haodan/7712569.html");
+  assert.equal(item.title, "TCL自营空调 3199元");
+  assert.equal(item.summary, "3199元 TCL自营空调");
+  assert.deepEqual(item.tags, ["好单线报", "家用电器", "京东"]);
   assert.equal(item.categoryHint, "coupon");
   assert.equal(item.kindHint, "deal");
+  assert.equal(item.price, 3199);
   assert.equal(item.imageUrl, "https://img.example.com/a.jpg?x=1&y=2");
-  assert.equal(item.publishedAt, new Date(1796862067 * 1000).toISOString());
-  // 站外绝对地址、缺标题、缺 id 都不收
+  assert.equal(item.publishedAt, new Date(1796863270 * 1000).toISOString());
+  // 社区线报：没有栏目提示，也没有价格
+  const tip = mapXianbaoTip({ id: 1, title: "工行1元立减金", content: "不限号", category: { name: "赚客吧" }, price: null, url: "/zuankeba/1.html" });
+  assert.equal(tip?.categoryHint, null);
+  assert.equal(tip?.kindHint, null);
+  assert.equal(tip?.price, null);
+  assert.equal(tip?.url, "https://new.xianbao.fun/zuankeba/1.html");
+  // 站外地址、缺标题、缺 id 都不收
   assert.equal(mapXianbaoTip({ id: 1, title: "x", url: "https://evil.example/x" }), null);
+  assert.equal(mapXianbaoTip({ id: 1, title: "x", url: "https://new.xianbao.fun.evil.example/x" }), null);
   assert.equal(mapXianbaoTip({ id: 2, title: "  ", url: "/a.html" }), null);
   assert.equal(mapXianbaoTip({ title: "x", url: "/a.html" } as never), null);
+});
+
+test("线报酷：生活优惠活动转成条目，截止日期按北京时间当天结束", () => {
+  const item = mapXianbaoLifeOffer({ act_id: 3, act_name: "饿了么红包节天天领红包活动", cate_name: "淘宝闪购", desc: "饿了么外卖红包天天领", img: "https://img.example.com/b.png", start_date: "2020-12-10", end_date: "2030-12-10", h5: "https://u.ele.me/kA2Kc1jw" });
+  assert.ok(item);
+  assert.equal(item.externalId, "life-3");
+  assert.equal(item.url, "https://u.ele.me/kA2Kc1jw");
+  assert.equal(item.summary, "饿了么外卖红包天天领 · 淘宝闪购");
+  assert.equal(item.categoryHint, "takeout");
+  assert.equal(item.publishedAt, null);
+  assert.equal(item.expiresAt, "2030-12-10T15:59:59.000Z");
+  assert.equal(mapXianbaoLifeOffer({ act_id: 4, act_name: "x", h5: "javascript:alert(1)" }), null);
+  assert.equal(mapXianbaoLifeOffer({ act_id: 5, act_name: " ", h5: "https://a.example/" }), null);
 });
 
 import { enrichItem } from "../src/server/enrich/index.ts";
@@ -90,4 +112,12 @@ test("来源价格只兜底：标题已判定免费时不写入价格", () => {
   const free = enrichItem({ externalId: "4", url: "https://example.com/4", title: "免费领取 一个月会员", summary: "", price: 30 }, "xianbao-push");
   assert.equal(free?.price, 0);
   assert.equal(free?.isFree, true);
+});
+
+test("没有标价的外卖红包 / 银行立减金不被降级成资讯；带测评词的标题仍然降级", () => {
+  assert.equal(demoteEditorialGoods("takeout", "info", { title: "饿了么红包节天天领红包活动", summary: "" }), "takeout");
+  assert.equal(demoteEditorialGoods("cashback", "info", { title: "工行1元立减金，5号拉满", summary: "" }), "cashback");
+  assert.equal(demoteEditorialGoods("takeout", "info", { title: "三家外卖平台会员横评", summary: "" }), "tech");
+  // goods / coupon 维持原口径：没价格没促销的降成资讯
+  assert.equal(demoteEditorialGoods("coupon", "info", { title: "聊聊最近的家电市场", summary: "" }), "tech");
 });

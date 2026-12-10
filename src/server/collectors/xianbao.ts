@@ -1,56 +1,83 @@
 import type { Collector, RawItem } from "./types.ts";
 
 /**
- * 线报酷（new.xianbao.fun）的公开推送流：聚合京东 / 淘宝 / 拼多多的好单线报、外卖团购，
- * 以及微博、豆瓣等社区的羊毛线报。不需要账号，一次返回最新 20 条。
+ * 线报酷（new.xianbao.fun）官方公开接口，freebie-radar-plus 新增，是「大众羊毛」频道的数据源。
  *
- * freebie-radar-plus 新增，是「大众羊毛」频道的第一个专门数据源。
+ * 接口说明见 https://new.xianbao.fun/llms.txt 与 /api/v1/meta：公开只读、无需密钥，
+ * 限流为每个接口 60 次/分钟/IP。这里每轮每个栏目只请求一次，采集间隔不低于 10 分钟。
+ *
+ *   xianbao       /api/v1/feed?cate=<栏目>   线报流：好单线报、微博线报（带到手价）、赚客吧（银行与支付活动）等
+ *   xianbao-life  /api/v1/shenghuo           生活优惠：外卖红包、打车、酒店、连锁餐饮等长期活动
  */
-type Tip = {
-  id: number;
+const ORIGIN = "https://new.xianbao.fun";
+
+type FeedItem = {
+  id: number | string;
   title: string;
-  content?: string;
-  content_html?: string;
-  shijianchuo?: number;
-  catename?: string;
-  cate_names?: string[];
-  subcate_names?: string[];
-  price?: number;
-  louzhu?: string;
-  url?: string;
+  content?: string | null;
+  content_html?: string | null;
+  url?: string | null;
+  category?: { id?: number; name?: string } | null;
+  price?: number | null;
+  published_at?: number | null;
+  author?: string | null;
 };
 
-const ORIGIN = "https://new.xianbao.fun";
+type FeedResponse = { code: number; msg?: string; data?: { items?: FeedItem[] } };
+
+type LifeOffer = {
+  act_id: number | string;
+  act_name: string;
+  cate_name?: string | null;
+  desc?: string | null;
+  img?: string | null;
+  start_date?: string | null;
+  end_date?: string | null;
+  h5?: string | null;
+};
+
+type LifeResponse = { code: number; msg?: string; data?: { items?: LifeOffer[] } };
 
 /** 来源自带的栏目名足够可靠时才给分类提示；其余交给关键词规则和 AI。 */
 export function xianbaoCategoryHint(catename: string): string | null {
-  if (/外卖|团购|到店|美食/.test(catename)) return "takeout";
+  if (/外卖|团购|到店|美食|餐饮|闪购|券包|本地生活|打车|酒店|电影票/.test(catename)) return "takeout";
   if (/银行|支付|信用卡|云闪付|立减金|返利/.test(catename)) return "cashback";
   if (/京东|淘宝|天猫|拼多多|抖音|好单/.test(catename)) return "coupon";
   return null;
 }
 
-function firstImage(html: string | undefined): string | null {
+function firstImage(html: string | null | undefined): string | null {
   const m = html?.match(/<img[^>]+src="(https?:\/\/[^"]+)"/i);
   return m?.[1]?.replace(/&amp;/g, "&") ?? null;
 }
 
-export function mapXianbaoTip(tip: Tip): RawItem | null {
-  if (!tip || typeof tip.id !== "number" || typeof tip.title !== "string" || !tip.title.trim()) return null;
-  const path = typeof tip.url === "string" && tip.url.startsWith("/") ? tip.url : null;
-  if (!path) return null;
-  const catename = tip.catename ?? "";
+function squash(text: string | null | undefined, max: number): string {
+  return (text ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+}
+
+/** 只收本站自己的文章地址，避免接口异常时把站外链接当成条目地址存进库 */
+function ownUrl(url: string | null | undefined): string | null {
+  if (typeof url !== "string") return null;
+  if (url.startsWith("/")) return ORIGIN + url;
+  return url.startsWith(ORIGIN + "/") ? url : null;
+}
+
+export function mapXianbaoTip(tip: FeedItem): RawItem | null {
+  if (!tip || (typeof tip.id !== "number" && typeof tip.id !== "string") || typeof tip.title !== "string" || !tip.title.trim()) return null;
+  const url = ownUrl(tip.url);
+  if (!url) return null;
+  const catename = tip.category?.name ?? "";
   const hint = xianbaoCategoryHint(catename);
   return {
     externalId: String(tip.id),
-    url: ORIGIN + path,
+    url,
     title: tip.title.trim(),
-    summary: (tip.content ?? "").replace(/\s+/g, " ").trim().slice(0, 400) || null,
-    author: tip.louzhu || null,
-    publishedAt: tip.shijianchuo ? new Date(tip.shijianchuo * 1000).toISOString() : null,
-    tags: [catename, ...(tip.cate_names ?? []), ...(tip.subcate_names ?? [])].map((x) => x.trim()).filter(Boolean).slice(0, 6),
+    summary: squash(tip.content, 400) || null,
+    author: tip.author || null,
+    publishedAt: typeof tip.published_at === "number" && tip.published_at > 0 ? new Date(tip.published_at * 1000).toISOString() : null,
+    tags: catename.split("-").map((x) => x.trim()).filter(Boolean).slice(0, 6),
     categoryHint: hint,
-    // 好单线报都是带到手价的商品优惠；社区线报形态不定，不给提示
+    // 带栏目提示的都是有到手价的商品 / 团购线报；社区线报（赚客吧等）形态不定，不给提示
     kindHint: hint === "coupon" || hint === "takeout" ? "deal" : null,
     content: tip.content ?? null,
     imageUrl: firstImage(tip.content_html),
@@ -59,19 +86,74 @@ export function mapXianbaoTip(tip: Tip): RawItem | null {
   };
 }
 
+export function mapXianbaoLifeOffer(offer: LifeOffer): RawItem | null {
+  if (!offer || (typeof offer.act_id !== "number" && typeof offer.act_id !== "string") || typeof offer.act_name !== "string" || !offer.act_name.trim()) return null;
+  if (typeof offer.h5 !== "string" || !/^https:\/\//.test(offer.h5)) return null;
+  const cate = (offer.cate_name ?? "").trim();
+  const end = offer.end_date && /^\d{4}-\d{2}-\d{2}$/.test(offer.end_date) ? new Date(offer.end_date + "T23:59:59+08:00") : null;
+  return {
+    externalId: "life-" + offer.act_id,
+    url: offer.h5,
+    title: offer.act_name.trim(),
+    summary: [squash(offer.desc, 200), cate].filter(Boolean).join(" · ") || null,
+    // 这些是长期活动：start_date 常是几年前，照搬会让条目一入库就「过期于近 7 天」，所以不填发布时间
+    publishedAt: null,
+    expiresAt: end && !Number.isNaN(end.getTime()) ? end.toISOString() : null,
+    tags: [cate, "生活优惠"].filter(Boolean),
+    categoryHint: "takeout",
+    imageUrl: typeof offer.img === "string" && /^https?:\/\//.test(offer.img) ? offer.img : null,
+    raw: { cate_name: cate, start_date: offer.start_date ?? null },
+  };
+}
+
+const DEFAULT_CATES = ["haodan", "weibo"];
+
 export const xianbaoCollector: Collector = {
   kind: "xianbao",
-  label: "线报酷 · 电商与生活线报",
-  defaults: { config: { limit: 20 } },
+  label: "线报酷 · 线报流",
+  defaults: { config: { cates: DEFAULT_CATES, limit: 30 } },
   async collect(ctx) {
-    const limit = Math.min(Number(ctx.config.limit ?? 20), ctx.maxItems);
-    const url = ORIGIN + "/plus/json/push.json";
+    const raw = Array.isArray(ctx.config.cates) ? ctx.config.cates : DEFAULT_CATES;
+    const cates = raw.filter((c): c is string => typeof c === "string" && /^[a-z0-9-]{1,40}$/.test(c)).slice(0, 6);
+    if (!cates.length) throw new Error("线报酷：没有可用的栏目（config.cates）");
+    const limit = Math.max(1, Math.min(Number(ctx.config.limit ?? 30) || 30, 50));
+    const items: RawItem[] = [];
+    const failed: string[] = [];
+    for (const cate of cates) {
+      const url = `${ORIGIN}/api/v1/feed?cate=${cate}&limit=${limit}&with_html=1`;
+      ctx.log("GET " + url);
+      try {
+        const res = await ctx.http.json<FeedResponse>(url);
+        if (res.status !== 200 || res.data?.code !== 0 || !Array.isArray(res.data.data?.items)) {
+          failed.push(`${cate}: HTTP ${res.status}${res.data?.msg ? " " + res.data.msg : ""}`);
+          continue;
+        }
+        const mapped = res.data.data.items.map(mapXianbaoTip).filter((x): x is RawItem => x !== null);
+        ctx.log(`${cate}: ${mapped.length} tips`);
+        items.push(...mapped);
+      } catch (err) {
+        failed.push(`${cate}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    if (!items.length && failed.length) throw new Error("线报酷全部栏目失败: " + failed.join("; "));
+    return { items: items.slice(0, ctx.maxItems), cursor: null, degraded: failed.length ? failed.join("; ") : null };
+  },
+};
+
+export const xianbaoLifeCollector: Collector = {
+  kind: "xianbao-life",
+  label: "线报酷 · 生活优惠（外卖 / 打车 / 酒店）",
+  defaults: { config: { pageSize: 100 } },
+  async collect(ctx) {
+    const pageSize = Math.max(1, Math.min(Number(ctx.config.pageSize ?? 100) || 100, 100));
+    const url = `${ORIGIN}/api/v1/shenghuo?page=1&pageSize=${pageSize}`;
     ctx.log("GET " + url);
-    const res = await ctx.http.json<Tip[]>(url);
-    if (res.status !== 200) throw new Error("线报酷 HTTP " + res.status);
-    if (!Array.isArray(res.data)) throw new Error("线报酷返回的不是列表");
-    const items = res.data.map(mapXianbaoTip).filter((x): x is RawItem => x !== null);
-    ctx.log("parsed " + items.length + " tips");
-    return { items: items.slice(0, limit), cursor: null };
+    const res = await ctx.http.json<LifeResponse>(url);
+    if (res.status !== 200 || res.data?.code !== 0 || !Array.isArray(res.data.data?.items)) {
+      throw new Error("线报酷生活优惠 HTTP " + res.status + (res.data?.msg ? " " + res.data.msg : ""));
+    }
+    const items = res.data.data.items.map(mapXianbaoLifeOffer).filter((x): x is RawItem => x !== null);
+    ctx.log("parsed " + items.length + " life offers");
+    return { items: items.slice(0, ctx.maxItems), cursor: null };
   },
 };

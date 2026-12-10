@@ -342,6 +342,9 @@ export function demoteEditorialGoods(
   if (kind === "noise" || kind === "news") return category;
   // 测评 / 选购 / 价格资讯：既不是优惠也不是福利
   if (GOODS_EDITORIAL_RE.test(input.title)) return "tech";
+  // 外卖红包、银行立减金这类活动本来就没有标价，也常常没有促销词：只按标题里的测评词降级，
+  // 不走下面「无价格无促销 → 资讯」的兜底，否则会把活动线报整批赶出羊毛分类。
+  if (category === "takeout" || category === "cashback") return category;
   const text = `${input.title} ${input.summary ?? ""}`;
   const signals = contentSignals(input.title, input.summary ?? "");
   const paidish = input.obtain === "paid" || (typeof input.price === "number" && input.price > 0);
