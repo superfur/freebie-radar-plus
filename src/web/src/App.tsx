@@ -116,6 +116,7 @@ const HotPanel = lazy(async () => ({ default: (await import("./components/HotPan
 const RulesPanel = lazy(async () => ({ default: (await import("./components/RulesPanel.tsx")).RulesPanel }));
 const PushPanel = lazy(async () => ({ default: (await import("./components/PushPanel.tsx")).PushPanel }));
 const AiPanel = lazy(async () => ({ default: (await import("./components/AiPanel.tsx")).AiPanel }));
+const PicksPanel = lazy(async () => ({ default: (await import("./components/PicksPanel.tsx")).PicksPanel }));
 const OpsPanel = lazy(async () => ({ default: (await import("./components/OpsPanel.tsx")).OpsPanel }));
 const SiteAdminPanel = lazy(async () => ({ default: (await import("./components/SiteAdminPanel.tsx")).SiteAdminPanel }));
 const UserPushPanel = lazy(async () => ({ default: (await import("./components/UserPushPanel.tsx")).UserPushPanel }));
@@ -319,13 +320,15 @@ function SidebarDismiss({ children }: { children: ReactNode }) {
     </div>
   );
 }
-const ADMIN_TABS = new Set<Tab>(["rules", "push", "ai", "ops", "site"]);
+const ADMIN_TABS = new Set<Tab>(["rules", "push", "ai", "ops", "site", "picks"]);
 const ADMIN_ENTRIES = [
   { key: "rules" as const, label: t("订阅与屏蔽"), desc: t("关键词订阅、屏蔽词防火墙"), icon: ShieldBan },
   { key: "push" as const, label: t("推送规则"), desc: t("推送时机、阈值、格式与免打扰"), icon: Zap },
   { key: "ai" as const, label: t("AI 引擎"), desc: t("规则初筛、审核模型、提示词与补审"), icon: Bot },
   { key: "ops" as const, label: t("数据源运维"), desc: t("采集开关、间隔、数据清理"), icon: Wrench },
   { key: "site" as const, label: t("站点设置"), desc: t("访问权限、用户、公告与版本"), icon: Globe2 },
+  // freebie-radar-plus 新增
+  { key: "picks" as const, label: t("每日选稿"), desc: t("挑选当天内容、生成公众号排版、发布到云服务器"), icon: Newspaper },
 ];
 
 export function App() {
@@ -2273,6 +2276,7 @@ export function App() {
             />
           )}
           {adminReady && tab === "site" && <SiteAdminPanel onPublicConfigChange={boot.reload} />}
+          {adminReady && tab === "picks" && <PicksPanel />}
           {adminReady && tab === "ops" && (
             <OpsPanel
               onClassificationChanged={() => { refreshAll(); hot.reload(); digestDetail.reload(); }}
