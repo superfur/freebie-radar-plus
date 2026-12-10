@@ -16,6 +16,7 @@ import {
   Radar,
   RefreshCw,
   Search,
+  ShoppingBag,
   ShieldBan,
   SlidersHorizontal,
   Sparkles,
@@ -280,6 +281,7 @@ const CHANNEL_ICONS: Record<string, typeof Sparkles> = {
   deal: Flame,
   info: TrendingUp,
   pan: FolderOpen,
+  mass: ShoppingBag,
 };
 
 function iconFor(key: string): typeof Sparkles {

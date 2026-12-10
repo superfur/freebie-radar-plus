@@ -28,6 +28,7 @@ import { githubCollector } from "./github.ts";
 import { rssCollector } from "./rss.ts";
 import { telegramCollector } from "./telegram.ts";
 import { gamerpowerCollector } from "./gamerpower.ts";
+import { xianbaoCollector } from "./xianbao.ts";
 import { epicCollector } from "./epic.ts";
 import { gogCollector } from "./gog.ts";
 import { steamCollector } from "./steam.ts";
@@ -49,6 +50,8 @@ export const COLLECTORS: Collector[] = [
   mockCollector, linuxdoCollector, v2exCollector, githubCollector, rssCollector, telegramCollector,
   gamerpowerCollector, epicCollector, gogCollector, steamCollector, cheapsharkCollector, bskyCollector, openrouterCollector, cctvCollector, cookieIngestCollector,
   ngaCollector, biliCollector, weiboCollector,
+  // freebie-radar-plus 新增
+  xianbaoCollector,
 ];
 const BY_KIND = new Map(COLLECTORS.map((c) => [c.kind, c]));
 
@@ -292,6 +295,9 @@ export const SEEDS: SourceSeed[] = [
   { id: "github-awesome-ai", name: "GitHub · AI 工具清单", kind: "github-readme", enabled: false, config: { repos: [{ repo: "mahseema/awesome-ai-tools", limit: 40 }] } },
   { id: "github-selfhosted", name: "GitHub · 开源自托管清单", kind: "github-readme", enabled: false, config: { repos: [{ repo: "awesome-selfhosted/awesome-selfhosted", limit: 40 }] } },
   { id: "tg-channels", name: "Telegram 羊毛频道", kind: "telegram", enabled: false, config: { channels: [] } },
+
+  // === freebie-radar-plus 新增：大众羊毛（电商 / 外卖 / 支付）===
+  { id: "xianbao-push", name: "线报酷 · 电商与生活线报", kind: "xianbao", enabled: true, intervalSec: 600, config: { limit: 20 } },
 ];
 
 /** 供本机 Playwright 采集器把结果回传到服务器；同时补写 runs / sources 状态，保证 /status 有记录。 */

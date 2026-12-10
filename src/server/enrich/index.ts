@@ -6,7 +6,7 @@ import { extractPrice } from "./pricing.ts";
 import { OPENSOURCE_HINT, PROMO_HINT } from "./noise.ts";
 import { guessObtain, type ObtainMode } from "./obtain.ts";
 import { guessKind, isContentKind, KIND_LABEL, resolveKind, type ContentKind } from "./kind.ts";
-import { CATEGORY_LABEL, isCategory, type Category } from "../../shared/taxonomy.ts";
+import { CATEGORY_LABEL, isCategory, isConsumerCategory, type Category } from "../../shared/taxonomy.ts";
 import { categoryForSource, type SourceHints } from "../../shared/source-classification.ts";
 import { contentSignals, isSharedResource, QUESTION_TITLE, REVOKED_FREE } from "./evidence.ts";
 
@@ -142,6 +142,22 @@ const RULES: Rule[] = [
     require: OFFLINE_CLAIM_RE,
     // 新闻/发布会里的「现场」不是实物福利；抽检通报、租房求组队这类也不是
     exclude: OFFLINE_EXCLUDE_RE,
+  },
+  // ---- freebie-radar-plus 新增：大众羊毛的三个细分类，权重略高于兜底的 goods ----
+  {
+    category: "takeout",
+    weight: 1.15,
+    keywords: ["外卖", "美团", "饿了么", "大众点评", "神券", "外卖红包", "奶茶", "咖啡券", "瑞幸", "库迪", "星巴克", "喜茶", "奈雪", "霸王茶姬", "蜜雪冰城", "肯德基", "麦当劳", "汉堡王", "团购券", "代金券", "打车券", "滴滴", "电影票"],
+  },
+  {
+    category: "cashback",
+    weight: 1.15,
+    keywords: ["立减金", "返利", "返现", "云闪付", "支付宝红包", "微信立减", "支付立减", "银行卡", "信用卡", "借记卡", "数字人民币", "消费券", "刷卡金", "还款券", "支付优惠", "绑卡", "月月刷", "积分兑换", "cashback"],
+  },
+  {
+    category: "coupon",
+    weight: 1.05,
+    keywords: ["领券", "优惠券", "神价", "好价", "漏洞价", "bug价", "历史低价", "到手价", "百亿补贴", "国补", "满减", "凑单", "秒杀", "京东", "淘宝", "天猫", "拼多多", "抖音商城", "618", "双11", "双十一", "plus会员", "88vip"],
   },
   {
     category: "goods",
@@ -322,7 +338,7 @@ export function demoteEditorialGoods(
   kind: string | null,
   input: { title: string; summary?: string; obtain?: string | null; price?: number | null },
 ): string | null {
-  if (category !== "goods") return category;
+  if (!isConsumerCategory(category)) return category;
   if (kind === "noise" || kind === "news") return category;
   // 测评 / 选购 / 价格资讯：既不是优惠也不是福利
   if (GOODS_EDITORIAL_RE.test(input.title)) return "tech";
@@ -613,12 +629,19 @@ export function enrichItem(
 
   const guessed = classify(title, summary);
   const hintCat = raw.categoryHint ?? hints?.categoryHint ?? null;
-  let category: Category = guessed.category === "other" && isCategory(hintCat) ? hintCat : guessed.category;
+  // 条目自带的消费类提示（如线报站的「京东好单」栏目）比关键词可靠：关键词猜到别的领域时以提示为准；
+  // 关键词已经落在消费类或实物福利里的不动。只认条目级提示，不认数据源级的兜底分类。
+  const itemHint = raw.categoryHint ?? null;
+  const trustItemHint = isCategory(itemHint) && isConsumerCategory(itemHint) && !isConsumerCategory(guessed.category) && guessed.category !== "offline";
+  let category: Category = trustItemHint ? itemHint : guessed.category === "other" && isCategory(hintCat) ? hintCat : guessed.category;
   if (isSharedResource(title, raw.summary ?? "", raw.content ?? "", raw.url)) category = "pan";
   category = categoryForSource(sourceId, category, hints);
   let tags = guessed.tags;
   const codes = extractCodes(title, raw.content ?? raw.summary ?? "");
-  const priceInfo = extractPrice(title, summary);
+  const extractedPrice = extractPrice(title, summary);
+  // 来源自带的结构化价格只做兜底
+  const sourcePrice = typeof raw.price === "number" && Number.isFinite(raw.price) && raw.price > 0 ? raw.price : null;
+  const priceInfo = sourcePrice !== null && extractedPrice.price === null && !extractedPrice.isFree ? { ...extractedPrice, price: sourcePrice } : extractedPrice;
   const expiresAt = raw.expiresAt ?? guessExpiry(`${title} ${summary}`);
   let obtain = guessObtain(title, summary, priceInfo);
   const kindInput = {
