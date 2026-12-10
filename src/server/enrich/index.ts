@@ -629,12 +629,19 @@ export function enrichItem(
 
   const guessed = classify(title, summary);
   const hintCat = raw.categoryHint ?? hints?.categoryHint ?? null;
-  let category: Category = guessed.category === "other" && isCategory(hintCat) ? hintCat : guessed.category;
+  // 条目自带的消费类提示（如线报站的「京东好单」栏目）比关键词可靠：关键词猜到别的领域时以提示为准；
+  // 关键词已经落在消费类或实物福利里的不动。只认条目级提示，不认数据源级的兜底分类。
+  const itemHint = raw.categoryHint ?? null;
+  const trustItemHint = isCategory(itemHint) && isConsumerCategory(itemHint) && !isConsumerCategory(guessed.category) && guessed.category !== "offline";
+  let category: Category = trustItemHint ? itemHint : guessed.category === "other" && isCategory(hintCat) ? hintCat : guessed.category;
   if (isSharedResource(title, raw.summary ?? "", raw.content ?? "", raw.url)) category = "pan";
   category = categoryForSource(sourceId, category, hints);
   let tags = guessed.tags;
   const codes = extractCodes(title, raw.content ?? raw.summary ?? "");
-  const priceInfo = extractPrice(title, summary);
+  const extractedPrice = extractPrice(title, summary);
+  // 来源自带的结构化价格只做兜底
+  const sourcePrice = typeof raw.price === "number" && Number.isFinite(raw.price) && raw.price > 0 ? raw.price : null;
+  const priceInfo = sourcePrice !== null && extractedPrice.price === null && !extractedPrice.isFree ? { ...extractedPrice, price: sourcePrice } : extractedPrice;
   const expiresAt = raw.expiresAt ?? guessExpiry(`${title} ${summary}`);
   let obtain = guessObtain(title, summary, priceInfo);
   const kindInput = {

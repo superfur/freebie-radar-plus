@@ -26,6 +26,11 @@ export type RawItem = {
    * 传了本字段后：url 保持原样（用户能正常点开），urlKey 追加 "|<suffix>" 以保证唯一。
    */
   urlKeySuffix?: string | null;
+  /**
+   * 来源给出的结构化到手价（人民币）。标题里的「56.8元」这类写法规则抽不出价格时用它兜底；
+   * 规则已经从正文抽到价格或判定免费时不覆盖。freebie-radar-plus 新增。
+   */
+  price?: number | null;
   raw?: unknown;
 };
 
