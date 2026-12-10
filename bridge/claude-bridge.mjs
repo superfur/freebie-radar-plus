@@ -17,7 +17,7 @@
  *   PLUS_AI_BRIDGE_TOKEN   必填，至少 16 个字符。站点调用时带上，防止本机其他程序或网页借用你的 Claude 额度
  *   PLUS_AI_BRIDGE_PORT    默认 8791
  *   PLUS_AI_BRIDGE_HOST    默认 127.0.0.1（Docker Desktop 的容器能通过 host.docker.internal 访问到）
- *   PLUS_AI_BRIDGE_MODEL   默认 haiku；请求里没带 model 时用它
+ *   PLUS_AI_BRIDGE_MODEL   默认 sonnet；请求里没带 model 时用它（站点每次请求都会带上当前选的模型）
  *   PLUS_AI_BRIDGE_PARALLEL 同时最多跑几个 claude 进程，默认 2
  *   CLAUDE_BIN             claude 可执行文件，默认 claude
  *
@@ -106,7 +106,7 @@ export function runClaude({ bin, model, system, user, timeoutMs, workDir, spawnI
 export function createBridge(options = {}) {
   const token = options.token ?? process.env.PLUS_AI_BRIDGE_TOKEN ?? "";
   if (!token || token.length < 16) throw new Error("PLUS_AI_BRIDGE_TOKEN 未设置或太短（至少 16 个字符）");
-  const defaultModel = options.model ?? process.env.PLUS_AI_BRIDGE_MODEL ?? "haiku";
+  const defaultModel = options.model ?? (process.env.PLUS_AI_BRIDGE_MODEL || "sonnet");
   const bin = options.bin ?? process.env.CLAUDE_BIN ?? "claude";
   const parallel = Math.max(1, Math.min(Number(options.parallel ?? process.env.PLUS_AI_BRIDGE_PARALLEL ?? 2) || 2, 8));
   const timeoutMs = Math.max(5_000, Number(options.timeoutMs ?? 150_000));
@@ -191,6 +191,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const port = Number(process.env.PLUS_AI_BRIDGE_PORT ?? 8791) || 8791;
   const host = process.env.PLUS_AI_BRIDGE_HOST ?? "127.0.0.1";
   createBridge().listen(port, host, () => {
-    console.log(`[bridge] listening on http://${host}:${port}  model=${process.env.PLUS_AI_BRIDGE_MODEL ?? "haiku"}  claude=${process.env.CLAUDE_BIN ?? "claude"}`);
+    console.log(`[bridge] listening on http://${host}:${port}  model=${process.env.PLUS_AI_BRIDGE_MODEL || "sonnet"}  claude=${process.env.CLAUDE_BIN ?? "claude"}`);
   });
 }

@@ -51,7 +51,7 @@ if (-not (Get-EnvValue "PLUS_AI_BRIDGE_TOKEN")) {
   $add += "PLUS_AI_BRIDGE_TOKEN=$token"
 }
 if (-not (Get-EnvValue "PLUS_AI_BRIDGE_URL")) { $add += "PLUS_AI_BRIDGE_URL=http://host.docker.internal:$port" }
-if (-not (Get-EnvValue "PLUS_AI_BRIDGE_MODEL")) { $add += "PLUS_AI_BRIDGE_MODEL=haiku" }
+if (-not (Get-EnvValue "PLUS_AI_BRIDGE_MODEL")) { $add += "PLUS_AI_BRIDGE_MODEL=sonnet" }
 $lines = @(Get-Content $envFile -Encoding UTF8)
 # 不再使用服务商的密钥：从 .env 里去掉（库里存的那份由站点启动时清除）
 $kept = @($lines | Where-Object { $_ -notmatch "^\s*AI_(API_KEY|BASE_URL|MODEL|PROTOCOL)=." })

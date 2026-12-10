@@ -87,7 +87,7 @@ test("站点：没设桥接地址时行为不变；设了之后端点、模型�
   const { localAiBridge } = await import("../src/server/enrich/local-ai.ts");
   assert.equal(localAiBridge({}), null);
   assert.equal(localAiBridge({ PLUS_AI_BRIDGE_URL: "ftp://x" }), null);
-  assert.deepEqual(localAiBridge({ PLUS_AI_BRIDGE_URL: "http://host.docker.internal:8791/", PLUS_AI_BRIDGE_TOKEN: " t " }), { baseUrl: "http://host.docker.internal:8791/v1", token: "t", model: "haiku" });
+  assert.deepEqual(localAiBridge({ PLUS_AI_BRIDGE_URL: "http://host.docker.internal:8791/", PLUS_AI_BRIDGE_TOKEN: " t " }), { baseUrl: "http://host.docker.internal:8791/v1", token: "t", model: "sonnet" });
   assert.equal(localAiBridge({ PLUS_AI_BRIDGE_URL: "http://h:1/custom/v1", PLUS_AI_BRIDGE_MODEL: "sonnet" })!.baseUrl, "http://h:1/custom/v1");
 
   // 模拟之前用服务商密钥的状态
@@ -144,4 +144,25 @@ test("端到端：站点的审核请求经桥接走到 claude，再把判定取�
   assert.equal(tested.ok, true, tested.error);
   assert.equal(tested.model, "haiku");
   assert.equal((await settings.listAvailableModels()).ok, false);
+});
+
+test("模型切换：网页上只能在 haiku / sonnet / opus 里选，选了就随请求带给桥接；其它名字被忽略", async () => {
+  const stored = () => (JSON.parse(get<{ value: string }>("SELECT value FROM settings WHERE key='ai'")!.value) as { model: string }).model;
+  assert.deepEqual(settings.publicAiSettings().localModels, ["haiku", "sonnet", "opus"]);
+  assert.equal(settings.saveAiSettings({ model: "opus" }).model, "opus");
+  assert.equal(stored(), "opus");
+  assert.equal(settings.getAiSettings().model, "opus");
+  assert.equal(settings.saveAiSettings({ model: "gpt-4o" }).model, "opus", "不认识的模型名不生效");
+  assert.equal(settings.saveAiSettings({ batchSize: 6 }).model, "opus", "保存别的选项不会把模型冲掉");
+  await settings.reviewItems([{ externalId: "m", url: "https://example.com/m", title: "免费领一个月会员", summary: "" }]);
+  assert.equal(calls.at(-1)!.model, "opus");
+  assert.equal(settings.purgeStoredAiKeyForLocalMode(), false, "选过的模型不算残留配置，重启不清");
+  assert.equal(stored(), "opus");
+  // 连通测试可以直接试还没保存的模型
+  const tested = await settings.testAiConnection({ model: "sonnet" });
+  assert.equal(tested.model, "sonnet");
+  assert.equal(stored(), "opus");
+  // 没选过模型时用环境变量里的默认值；环境变量也没设就是 sonnet
+  const { applyLocalAi, localAiBridge } = await import("../src/server/enrich/local-ai.ts");
+  assert.equal(applyLocalAi({ ...settings.getAiSettings(), model: "" }, localAiBridge({ PLUS_AI_BRIDGE_URL: "http://h:1" })!).model, "sonnet");
 });

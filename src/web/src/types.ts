@@ -251,6 +251,8 @@ learnFromFeedback: boolean;
   keyHint: string;
   /** freebie-radar-plus：AI 走本机 Claude Code（PLUS_AI_BRIDGE_URL），不使用 API Key */
   localClaude?: boolean;
+  /** 本机模式下可切换的模型 */
+  localModels?: string[];
   ready: boolean;
   promptIsDefault: boolean;
   defaultPrompt: string;
