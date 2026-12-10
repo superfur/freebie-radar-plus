@@ -615,7 +615,7 @@ export function App() {
     }
   }, [bootData?.onboarding]);
 
-  const tourStepList = useMemo(() => tourSteps({ loggedIn: Boolean(me) }), [me]);
+  const tourStepList = useMemo(() => tourSteps({ loggedIn: Boolean(me), admin: adminReady }), [adminReady, me]);
 
   const logout = useCallback(async () => {
     try {
@@ -1239,6 +1239,7 @@ export function App() {
       <SidebarMenuButton
         isActive={tab === entry.key}
         data-tab={entry.key}
+        data-tour={entry.key === (adminReady ? "site" : "admin") ? "settings" : undefined}
         data-close-sidebar=""
         aria-label={entry.label}
         aria-current={tab === entry.key ? "page" : undefined}
@@ -1283,8 +1284,10 @@ export function App() {
                 <Github />
               </a>
             </Button>
-            <ThemeSwitch className="shrink-0" />
-            <LangSwitch className="shrink-0" />
+            <span className="flex items-center gap-1" data-tour="appearance">
+              <ThemeSwitch className="shrink-0" />
+              <LangSwitch className="shrink-0" />
+            </span>
           </div>
           {/* 搜索框（/ 快捷键聚焦） */}
           <div className="flex items-center gap-2" data-tour="search">
@@ -1638,6 +1641,7 @@ export function App() {
                   type="button"
                   variant={mobileFilterBar ? "secondary" : "outline"}
                   size="icon-sm"
+                  data-tour="filters"
                   onClick={() => setMobileFilterBar((v) => !v)}
                   className="relative sm:hidden"
                   title={t("筛选条件")}

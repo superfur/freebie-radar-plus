@@ -33,6 +33,9 @@
       },
     },
   },
+  "trustedDependencies": [
+    "esbuild",
+  ],
   "packages": {
     "@algolia/abtesting": ["@algolia/abtesting@1.31.0", "https://registry.npmmirror.com/@algolia/abtesting/-/abtesting-1.31.0.tgz", { "dependencies": { "@algolia/client-common": "5.65.0", "@algolia/requester-browser-xhr": "5.65.0", "@algolia/requester-fetch": "5.65.0", "@algolia/requester-node-http": "5.65.0" } }, "sha512-6ii6y4Anj91i/O9RqHndwgAXzE7XPn9VJt7JhW5fM0u3DSKFzP8vX02GR5m41BIojGmItF3w9kDbqorLPl5gwQ=="],
 
