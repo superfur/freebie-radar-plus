@@ -3,6 +3,7 @@
 // 给 Claude 桌面应用里的定时任务用（见 docs/local-ai.md），做法参考 septem.me 的 deep-mcp.mjs：
 // 会话只运行这一个脚本，脚本只能做这两件事。
 //
+//   node scripts/review-local.mjs status                       现在有没有活、站长选的审核模型、还剩多少条
 //   node scripts/review-local.mjs pending [条数，默认 40，最多 60]
 //   node scripts/review-local.mjs save <判定文件.json>
 //
@@ -23,7 +24,7 @@ const fail = (msg) => {
 };
 
 const [command, arg] = process.argv.slice(2);
-if (command !== "pending" && command !== "save") fail("用法：node scripts/review-local.mjs pending [条数] | save <判定文件.json>");
+if (command !== "status" && command !== "pending" && command !== "save") fail("用法：node scripts/review-local.mjs status | pending [条数] | save <判定文件.json>");
 
 const envFile = process.env.RADAR_REVIEW_ENV || path.join(os.homedir(), ".config", "freebie-radar", "review.env");
 let conf = {};
@@ -44,7 +45,9 @@ if (!/^https:\/\//.test(base) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.t
 
 let url = `${base}/api/plus/review/pending`;
 const init = { headers: { accept: "application/json", authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(60_000) };
-if (command === "pending") {
+if (command === "status") {
+  url = `${base}/api/plus/review/status`;
+} else if (command === "pending") {
   const limit = arg === undefined ? 40 : Number(arg);
   if (!Number.isInteger(limit) || limit < 1 || limit > 60) fail("条数要是 1 到 60 的整数");
   url += `?limit=${limit}`;

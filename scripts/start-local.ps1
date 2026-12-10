@@ -1,15 +1,18 @@
-﻿# 本机一键启动（freebie-radar-plus）：Docker 里跑站点，AI 走本机的 Claude Code，不需要任何 API Key。
+﻿# 本机一键启动（freebie-radar-plus）：Docker 里跑站点，AI 由 Claude 应用的定时任务完成，不需要任何 API Key。说明见 docs\local-ai.md。
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\start-local.ps1 [-InstanceDir <放 .env 和 docker-compose.yml 的目录>]
 #
 # 做三件事：
-#   1. 确认 .env 里有本机 Claude Code 模式的配置（没有就生成口令并写入），并去掉 AI_API_KEY
-#   2. 启动桥接程序 bridge\claude-bridge.mjs（已在运行就跳过），日志写到 <InstanceDir>\logs\claude-bridge.log
+#   1. 确认 .env 里有定时任务用的审核口令（没有就生成并写入），并去掉 AI_API_KEY；同时写好本机的 review.env
+#   2. 生成定时任务的提示词（已有的不动）
 #   3. docker compose up -d
 #
-# 重复执行是安全的。想停掉桥接：scripts\start-local.ps1 -StopBridge
+# 重复执行是安全的。
+# 另一种可选方式是「命令行的 Claude Code 实时审」：加 -WithBridge 会额外配置并启动桥接程序 bridge\claude-bridge.mjs，
+# 之后在网页「AI 引擎」里切换；停掉桥接用 -StopBridge。
 param(
   [string]$InstanceDir = (Split-Path -Parent $PSScriptRoot),
+  [switch]$WithBridge,
   [switch]$StopBridge
 )
 $ErrorActionPreference = "Stop"
@@ -36,22 +39,26 @@ if ($StopBridge) {
   exit 0
 }
 
-if (-not (Get-Command claude -ErrorAction SilentlyContinue)) { throw "找不到 claude 命令：请先安装并登录 Claude Code" }
-if (-not (Get-Command node -ErrorAction SilentlyContinue)) { throw "找不到 node 命令：桥接程序需要 Node 20.12 及以上" }
+if ($WithBridge -and -not (Get-Command claude -ErrorAction SilentlyContinue)) { throw "找不到 claude 命令：请先安装并登录 Claude Code" }
+if (-not (Get-Command node -ErrorAction SilentlyContinue)) { throw "找不到 node 命令：取审脚本需要 Node 20.12 及以上" }
 if (-not (Test-Path $envFile)) { New-Item -ItemType File -Path $envFile | Out-Null }
 
 # ---- 1. .env ----
 $port = Get-EnvValue "PLUS_AI_BRIDGE_PORT"
 if (-not $port) { $port = "8791" }
 $add = @()
-if (-not (Get-EnvValue "PLUS_AI_BRIDGE_TOKEN")) {
-  $bytes = New-Object byte[] 24
-  [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
-  $token = [Convert]::ToBase64String($bytes).Replace("+", "-").Replace("/", "_").TrimEnd("=")
-  $add += "PLUS_AI_BRIDGE_TOKEN=$token"
+$bridgeAdded = 0
+if ($WithBridge) {
+  if (-not (Get-EnvValue "PLUS_AI_BRIDGE_TOKEN")) {
+    $bytes = New-Object byte[] 24
+    [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+    $token = [Convert]::ToBase64String($bytes).Replace("+", "-").Replace("/", "_").TrimEnd("=")
+    $add += "PLUS_AI_BRIDGE_TOKEN=$token"
+  }
+  if (-not (Get-EnvValue "PLUS_AI_BRIDGE_URL")) { $add += "PLUS_AI_BRIDGE_URL=http://host.docker.internal:$port" }
+  if (-not (Get-EnvValue "PLUS_AI_BRIDGE_MODEL")) { $add += "PLUS_AI_BRIDGE_MODEL=sonnet" }
+  $bridgeAdded = $add.Count
 }
-if (-not (Get-EnvValue "PLUS_AI_BRIDGE_URL")) { $add += "PLUS_AI_BRIDGE_URL=http://host.docker.internal:$port" }
-if (-not (Get-EnvValue "PLUS_AI_BRIDGE_MODEL")) { $add += "PLUS_AI_BRIDGE_MODEL=sonnet" }
 # Claude 应用定时任务方式用的口令（只能取待审条目、写回判定）
 $reviewToken = Get-EnvValue "PLUS_REVIEW_TOKEN"
 if (-not $reviewToken) {
@@ -65,7 +72,7 @@ $lines = @(Get-Content $envFile -Encoding UTF8)
 $kept = @($lines | Where-Object { $_ -notmatch "^\s*AI_(API_KEY|BASE_URL|MODEL|PROTOCOL)=." })
 $removed = $lines.Count - $kept.Count
 if ($add.Count -or $removed) {
-  if ($add.Count) { $kept += ""; $kept += "# ---- AI 走本机 Claude Code（scripts/start-local.ps1 生成）----"; $kept += $add }
+  if ($add.Count) { $kept += ""; $kept += "# ---- AI 走本机的 Claude（scripts/start-local.ps1 生成）----"; $kept += $add }
   # 不带 BOM 的 UTF-8：带 BOM 时第一行的变量名会被 docker compose 读错
   [System.IO.File]::WriteAllLines($envFile, $kept, (New-Object System.Text.UTF8Encoding($false)))
   ".env: added $($add.Count) line(s), removed $removed provider key line(s)"
@@ -78,10 +85,15 @@ $confDir = Join-Path $env:USERPROFILE ".config\freebie-radar"
 New-Item -ItemType Directory -Force -Path $confDir | Out-Null
 [System.IO.File]::WriteAllLines((Join-Path $confDir "review.env"), @("RADAR_URL=http://127.0.0.1:$sitePort", "RADAR_REVIEW_TOKEN=$reviewToken"), (New-Object System.Text.UTF8Encoding($false)))
 
-# ---- 2. 桥接 ----
+# ---- 2. 定时任务的提示词 ----
+node (Join-Path $repo "scripts\review-app-task.mjs") | Select-Object -First 1
+
+# ---- 2b. 桥接（可选）----
 $healthy = $false
-try { $healthy = (Invoke-RestMethod -Uri "http://127.0.0.1:$port/health" -TimeoutSec 3).ok } catch { }
-if ($healthy -and ($add.Count -eq 0)) {
+if ($WithBridge) { try { $healthy = (Invoke-RestMethod -Uri "http://127.0.0.1:$port/health" -TimeoutSec 3).ok } catch { } }
+if (-not $WithBridge) {
+  # 没要求桥接：不启动，也不动已经在跑的
+} elseif ($healthy -and ($bridgeAdded -eq 0)) {
   "bridge: already running on 127.0.0.1:$port"
 } else {
   foreach ($p in @(Get-BridgeProcess)) { Stop-Process -Id $p.ProcessId -Force }

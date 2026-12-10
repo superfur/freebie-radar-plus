@@ -258,6 +258,9 @@ learnFromFeedback: boolean;
   /** 这台机器上配置好的方式 */
   localModes?: ("bridge" | "pull")[];
   /** 定时任务方式的进度 */
+  /** 定时任务方式下判定用的模型（"" = 跟随定时任务自己的模型）与可选项 */
+  localReviewModel?: string;
+  localReviewModels?: string[];
   localReview?: { pending: number; windowHours: number; last: { at: string; saved: number; rejected: number; model: string } | null } | null;
   ready: boolean;
   promptIsDefault: boolean;

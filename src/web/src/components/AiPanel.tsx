@@ -911,6 +911,32 @@ export function AiPanel({
               </Field>
             )}
             {s.localClaude && s.localMode === "pull" && (
+              <Field className="gap-2">
+                <FieldLabel>{t("审核模型")}</FieldLabel>
+                <ToggleGroup
+                  type="single"
+                  variant="outline"
+                  value={s.localReviewModel || "auto"}
+                  onValueChange={(value) => {
+                    if (!value) return;
+                    const model = value === "auto" ? "" : value;
+                    if (model === (s.localReviewModel ?? "")) return;
+                    void fetch("/api/plus/ai-review-model", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model }) })
+                      .then(async (res) => {
+                        if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? t("切换失败"));
+                        toast(t("已切换，下一次定时任务运行时生效"));
+                        reload();
+                      })
+                      .catch((err: unknown) => toast(err instanceof Error ? err.message : t("切换失败")));
+                  }}
+                  className="w-fit"
+                >
+                  {(s.localReviewModels ?? []).map((model) => <ToggleGroupItem key={model || "auto"} value={model || "auto"}>{model || t("跟随任务")}</ToggleGroupItem>)}
+                </ToggleGroup>
+                <FieldDescription>{t("定时任务会把每一批判定交给这个模型去做。haiku 最快最省额度，sonnet 更稳，opus 最强也最费；「跟随任务」是不指定，用定时任务在 Claude 应用里设的模型。")}</FieldDescription>
+              </Field>
+            )}
+            {s.localClaude && s.localMode === "pull" && (
               <Alert>
                 <Bot />
                 <AlertTitle>{t("由 Claude 应用的定时任务审核")}</AlertTitle>

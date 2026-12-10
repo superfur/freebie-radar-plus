@@ -191,3 +191,30 @@ test("桥接的凭据文件：只认 Claude 相关和代理变量，别的行忽
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("审核模型：默认 sonnet，管理员可切到 haiku / opus / 跟随任务，随 status 和 pending 下发；审核口令切不了", async () => {
+  const put = (model: unknown, headers: Record<string, string> = admin) => app.request("/api/plus/ai-review-model", { method: "PUT", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify({ model }) });
+  const status = async () => (await (await app.request("/api/plus/review/status", { headers: withToken() })).json()) as { active: boolean; model: string; pending: number };
+  await app.request("/api/plus/ai-mode", { method: "PUT", headers: admin, body: JSON.stringify({ mode: "pull" }) });
+  assert.equal((await app.request("/api/plus/review/status")).status, 401);
+  assert.deepEqual(await status(), { active: true, model: "sonnet", pending: 1, windowHours: 48 });
+  assert.deepEqual(settings.publicAiSettings().localReviewModels, ["", "haiku", "sonnet", "opus"]);
+
+  assert.equal((await put("haiku")).status, 200);
+  assert.equal((await status()).model, "haiku");
+  assert.equal(settings.publicAiSettings().localReviewModel, "haiku");
+  const pending = await (await app.request("/api/plus/review/pending", { headers: withToken() })).json() as { model: string };
+  assert.equal(pending.model, "haiku");
+
+  assert.equal((await put("")).status, 200, "空字符串 = 跟随定时任务自己的模型");
+  assert.equal((await status()).model, "");
+  assert.equal((await put("gpt-4o")).status, 400);
+  assert.equal((await put(42)).status, 400);
+  assert.equal((await status()).model, "", "非法值不改变已有选择");
+  assert.equal((await put("opus", withToken())).status >= 400, true, "审核口令不是管理口令");
+  assert.equal((await status()).model, "");
+
+  // 切到命令行方式后，定时任务没有活
+  await app.request("/api/plus/ai-mode", { method: "PUT", headers: admin, body: JSON.stringify({ mode: "bridge" }) });
+  assert.deepEqual(await status(), { active: false, model: "", pending: 0, windowHours: 48 });
+});

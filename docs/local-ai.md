@@ -9,7 +9,7 @@
 | 时效 | 入库后几十秒内出结论 | 取决于定时任务多久跑一次 |
 | 电脑上要常驻什么 | 桥接程序 `bridge/claude-bridge.mjs` | 什么都不用，应用开着就行 |
 | 对模型的限制 | 硬限制：关掉全部工具，只能读文字、输出文字 | 提示词约束 + 脚本只能做「取待审 / 写回」两件事；会话本身仍有命令行和文件工具 |
-| 模型 | 后台可选 haiku / sonnet / opus | 定时任务在应用里用哪个模型就是哪个 |
+| 模型 | 后台可选 haiku / sonnet / opus | 后台可选 haiku / sonnet / opus / 跟随任务：会话把每一批交给所选模型的子代理 |
 
 定时方式的做法参考 septem.me 的「本机深度分析」：站点不主动连本机，电脑没开时什么都不会坏，下次运行接着处理积压。
 
@@ -19,7 +19,9 @@
 powershell -ExecutionPolicy Bypass -File scripts\start-local.ps1 -InstanceDir <放 .env 和 docker-compose.yml 的目录>
 ```
 
-脚本会在站点的 `.env` 里生成两种方式各自的口令，写好 `%USERPROFILE%\.config\freebie-radar\review.env`，启动桥接并拉起容器。重复执行是安全的。电脑重启后桥接不会自己起来，要再执行一次。
+脚本会在站点的 `.env` 里生成审核口令，写好 `%USERPROFILE%\.config\freebie-radar\review.env`，生成定时任务的提示词，拉起容器。重复执行是安全的。
+
+默认只配置「Claude 应用的订阅」这一种。想同时启用「命令行的订阅」，加 `-WithBridge`：它会额外生成桥接口令并启动桥接程序。电脑重启后桥接不会自己起来，要再执行一次。
 
 ### 让「命令行的订阅」可用
 
@@ -49,6 +51,12 @@ powershell -ExecutionPolicy Bypass -File scripts\start-local.ps1 -InstanceDir <�
 
 2. 在 Claude 桌面应用侧栏「Scheduled」里新建任务 `radar-review`：提示词用上面那个文件里的正文，工作目录选这个仓库，权限模式选 Auto。时间建议每 3 小时一次；额度紧就调稀。
 3. 对它点一次「Run now」，看最后一句小结。后台「AI 引擎」页会显示「上次写回」的时间和条数。
+
+### 审核模型
+
+后台「AI 引擎」页的「审核模型」：haiku / sonnet / opus / 跟随任务，默认 sonnet，下一次定时任务运行时生效。
+
+定时任务里的会话用什么模型是在 Claude 应用里定的，站点管不到。所以做法是：站点把选好的模型随任务一起下发，会话只负责调度，把每一批判定交给这个模型的子代理去做。选「跟随任务」就是不指定，会话自己判。每条判定里会记下实际用的模型。
 
 一次运行最多写回 400 条，一批 40 条。只审最近 48 小时入库的条目（`.env` 里的 `PLUS_REVIEW_WINDOW_HOURS` 可改），更早的线报已经过了时效。
 

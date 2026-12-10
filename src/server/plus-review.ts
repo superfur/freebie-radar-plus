@@ -16,7 +16,7 @@ import { identityOf } from "./auth.ts";
 import { all, get, run } from "./db.ts";
 import { applyExternalVerdict } from "./enrich/ai-queue.ts";
 import { buildSystemPrompt, getAiSettings, type AiVerdict } from "./enrich/ai-settings.ts";
-import { LOCAL_REVIEW_LAST_KEY, localAiMode, localReviewStatus, localReviewToken, localReviewWindowHours, setLocalAiMode } from "./enrich/local-ai.ts";
+import { LOCAL_REVIEW_LAST_KEY, localAiMode, localReviewModel, localReviewStatus, localReviewToken, localReviewWindowHours, setLocalAiMode, setLocalReviewModel } from "./enrich/local-ai.ts";
 import { CONTENT_KIND_KEYS, OBTAIN_KEYS, isCategory, isContentKind, isObtainMode } from "../shared/taxonomy.ts";
 
 const MAX_LIMIT = 60;
@@ -105,6 +105,23 @@ export function saveReviewVerdicts(input: unknown): SaveResult | { error: string
 }
 
 export function registerPlusReview(app: Hono): void {
+  /** 会话开工前先问一句：现在有没有活、站长要用哪个模型判 */
+  app.get("/api/plus/review/status", (c) => {
+    if (!allowed(c)) return c.json({ error: "需要审核口令（PLUS_REVIEW_TOKEN）" }, 401);
+    const active = localAiMode() === "pull";
+    const status = localReviewStatus();
+    return c.json({ active, model: active ? localReviewModel() : "", pending: active ? status.pending : 0, windowHours: status.windowHours });
+  });
+
+  /** 切换定时任务方式下判定用的模型（仅管理员） */
+  app.put("/api/plus/ai-review-model", async (c) => {
+    if (!identityOf(c).isAdmin) return c.json({ error: "需要管理权限" }, 403);
+    const body = (await c.req.json().catch(() => null)) as { model?: unknown } | null;
+    const result = setLocalReviewModel(body?.model);
+    if (!result.ok) return c.json({ error: result.error }, 400);
+    return c.json({ model: result.model });
+  });
+
   app.get("/api/plus/review/pending", (c) => {
     if (!allowed(c)) return c.json({ error: "需要审核口令（PLUS_REVIEW_TOKEN）" }, 401);
     // 网页上切到了「命令行」方式：新条目由站点自己实时审，定时任务这次没有活，直接收工
@@ -115,6 +132,7 @@ export function registerPlusReview(app: Hono): void {
     const { remaining, items } = pendingForReview(limit);
     return c.json({
       remaining,
+      model: localReviewModel(),
       // 判定标准和站点自己调 AI 时用的是同一份（含站长在「AI 引擎」里写的补充规则）
       criteria: buildSystemPrompt(getAiSettings()),
       items: items.map((it) => ({

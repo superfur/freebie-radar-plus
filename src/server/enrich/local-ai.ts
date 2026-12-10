@@ -129,3 +129,31 @@ export function localReviewStatus(now = new Date()): { pending: number; windowHo
   } catch { /* 统计失败不影响设置页 */ }
   return { pending, windowHours, last };
 }
+
+/* ------------------------------------------------------------------ *
+ * 定时任务方式下用哪个模型判定
+ * 会话本身的模型是在 Claude 应用里定的，站点管不到；这里选的模型随「取待审」一起下发，
+ * 会话把每一批判定交给这个模型的子代理去做。空字符串 = 不指定，会话自己判。
+ * ------------------------------------------------------------------ */
+
+const REVIEW_MODEL_KEY = "plus_review_model";
+export const LOCAL_REVIEW_MODELS = ["", ...LOCAL_AI_MODELS] as const;
+
+export function localReviewModel(): string {
+  try {
+    const stored = get<{ value: string }>("SELECT value FROM settings WHERE key = ?", REVIEW_MODEL_KEY)?.value;
+    if (stored !== undefined && (LOCAL_REVIEW_MODELS as readonly string[]).includes(stored)) return stored;
+  } catch { /* 库还没建好时按默认 */ }
+  return LOCAL_AI_DEFAULT_MODEL;
+}
+
+export function setLocalReviewModel(model: unknown): { ok: true; model: string } | { ok: false; error: string } {
+  if (typeof model !== "string" || !(LOCAL_REVIEW_MODELS as readonly string[]).includes(model)) {
+    return { ok: false, error: "model 只能是 haiku / sonnet / opus，或空字符串（跟随定时任务自己的模型）" };
+  }
+  run(
+    "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+    REVIEW_MODEL_KEY, model, new Date().toISOString(),
+  );
+  return { ok: true, model };
+}

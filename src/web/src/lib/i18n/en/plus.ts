@@ -46,6 +46,11 @@ export const EN_PLUS: Record<string, string> = {
   "AI 请求经本机的桥接程序交给已登录的 Claude Code，不使用也不保存任何 API Key。模型在下面切换；每次调用约 10 到 30 秒，会消耗你的 Claude 额度。":
     "AI requests go through the local bridge to your signed-in Claude Code; no API key is used or stored. Switch the model below. Each call takes about 10 to 30 seconds and uses your Claude quota.",
   "模型": "Model",
+  "审核模型": "Review model",
+  "已切换，下一次定时任务运行时生效": "Switched. Takes effect on the next scheduled run.",
+  "跟随任务": "Follow the task",
+  "定时任务会把每一批判定交给这个模型去做。haiku 最快最省额度，sonnet 更稳，opus 最强也最费；「跟随任务」是不指定，用定时任务在 Claude 应用里设的模型。":
+    "The scheduled task hands each batch to this model. haiku is fastest and cheapest, sonnet is steadier, opus is strongest and most expensive. \"Follow the task\" leaves it unset and uses the model configured for the task in the Claude app.",
   "用哪个 Claude": "Which Claude",
   "切换失败": "Switch failed",
   "已切换": "Switched",
