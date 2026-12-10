@@ -62,17 +62,29 @@ function ownUrl(url: string | null | undefined): string | null {
   return url.startsWith(ORIGIN + "/") ? url : null;
 }
 
+/**
+ * 把来源给的到手价写进摘要开头（「56.8元到手 · …」）。
+ * 条目入库后会被多条路径重算价格（AI 审核、补审、重分类、命令行），它们都只从标题和摘要的文字里抽价格；
+ * 线报标题常见的「商品名 56.8元」不在抽取规则里，价格会在第一次 AI 审核后被清空。写进摘要后每条路径都能抽到。
+ */
+export function withPricePrefix(summary: string, price: number | null): string {
+  if (price === null) return summary;
+  const text = (Number.isInteger(price) ? String(price) : String(Number(price.toFixed(2)))) + "元到手";
+  return summary ? text + " · " + summary : text;
+}
+
 export function mapXianbaoTip(tip: FeedItem): RawItem | null {
   if (!tip || (typeof tip.id !== "number" && typeof tip.id !== "string") || typeof tip.title !== "string" || !tip.title.trim()) return null;
   const url = ownUrl(tip.url);
   if (!url) return null;
   const catename = tip.category?.name ?? "";
   const hint = xianbaoCategoryHint(catename);
+  const price = typeof tip.price === "number" && tip.price > 0 ? tip.price : null;
   return {
     externalId: String(tip.id),
     url,
     title: tip.title.trim(),
-    summary: squash(tip.content, 400) || null,
+    summary: withPricePrefix(squash(tip.content, 380), price) || null,
     author: tip.author || null,
     publishedAt: typeof tip.published_at === "number" && tip.published_at > 0 ? new Date(tip.published_at * 1000).toISOString() : null,
     tags: catename.split("-").map((x) => x.trim()).filter(Boolean).slice(0, 6),
@@ -81,7 +93,7 @@ export function mapXianbaoTip(tip: FeedItem): RawItem | null {
     kindHint: hint === "coupon" || hint === "takeout" ? "deal" : null,
     content: tip.content ?? null,
     imageUrl: firstImage(tip.content_html),
-    price: typeof tip.price === "number" && tip.price > 0 ? tip.price : null,
+    price,
     raw: { catename, price: tip.price ?? null },
   };
 }

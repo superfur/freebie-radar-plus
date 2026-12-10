@@ -52,7 +52,7 @@ test("线报酷：官方接口的一条线报转成标准条目，坏数据丢�
   assert.equal(item.externalId, "7712569");
   assert.equal(item.url, "https://new.xianbao.fun/haodan/7712569.html");
   assert.equal(item.title, "TCL自营空调 3199元");
-  assert.equal(item.summary, "3199元 TCL自营空调");
+  assert.equal(item.summary, "3199元到手 · 3199元 TCL自营空调");
   assert.deepEqual(item.tags, ["好单线报", "家用电器", "京东"]);
   assert.equal(item.categoryHint, "coupon");
   assert.equal(item.kindHint, "deal");
@@ -120,4 +120,18 @@ test("没有标价的外卖红包 / 银行立减金不被降级成资讯；带�
   assert.equal(demoteEditorialGoods("takeout", "info", { title: "三家外卖平台会员横评", summary: "" }), "tech");
   // goods / coupon 维持原口径：没价格没促销的降成资讯
   assert.equal(demoteEditorialGoods("coupon", "info", { title: "聊聊最近的家电市场", summary: "" }), "tech");
+});
+
+import { extractPrice } from "../src/server/enrich/pricing.ts";
+import { withPricePrefix } from "../src/server/collectors/xianbao.ts";
+
+test("线报的到手价写进摘要后，只靠文字也能重新抽出价格（AI 审核等路径会重算）", () => {
+  for (const [title, price] of [["空刻番茄肉酱意面6份 56.8元", 56.8], ["清洁抽纸52抽*3包 0.99元", 0.99], ["TCL自营空调 3199元", 3199]] as const) {
+    assert.equal(extractPrice(title, "").price, null, "前提：标题本身抽不出价格");
+    const got = extractPrice(title, withPricePrefix("原文说明", price));
+    assert.equal(got.price, price);
+    assert.equal(got.isFree, false);
+  }
+  assert.equal(withPricePrefix("原文", null), "原文");
+  assert.equal(withPricePrefix("", 12.5), "12.5元到手");
 });
