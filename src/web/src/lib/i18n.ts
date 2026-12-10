@@ -26,6 +26,7 @@ import { EN_CHANNELS } from "./i18n/en/channels.ts";
 import { EN_TOUR } from "./i18n/en/tour.ts";
 import { EN_ADMIN } from "./i18n/en/admin.ts";
 import { EN_MISC } from "./i18n/en/misc.ts";
+import { EN_PLUS } from "./i18n/en/plus.ts";
 
 export type Lang = "zh" | "en";
 
@@ -40,6 +41,7 @@ const EN: Record<string, string> = {
   ...EN_TAXONOMY,
   ...EN_CORE,
   ...EN_MISC,
+  ...EN_PLUS,
   ...EN_ADMIN,
   ...EN_ITEMVIEW,
   ...EN_APP,
