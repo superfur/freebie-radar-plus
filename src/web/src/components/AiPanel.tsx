@@ -888,8 +888,23 @@ export function AiPanel({
               <Alert>
                 <Bot />
                 <AlertTitle>{t("正在使用本机的 Claude Code")}</AlertTitle>
-                <AlertDescription>{t("AI 请求经本机的桥接程序交给已登录的 Claude Code，不使用也不保存任何 API Key。端点和模型由 .env 里的 PLUS_AI_BRIDGE_URL、PLUS_AI_BRIDGE_MODEL 决定；每次调用约 10 秒，会消耗你的 Claude 额度。")}</AlertDescription>
+                <AlertDescription>{t("AI 请求经本机的桥接程序交给已登录的 Claude Code，不使用也不保存任何 API Key。模型在下面切换；每次调用约 10 到 30 秒，会消耗你的 Claude 额度。")}</AlertDescription>
               </Alert>
+            )}
+            {s.localClaude && (
+              <Field className="gap-2">
+                <FieldLabel>{t("模型")}</FieldLabel>
+                <ToggleGroup
+                  type="single"
+                  variant="outline"
+                  value={form.model}
+                  onValueChange={(model) => { if (model) setForm((prev) => (prev ? { ...prev, model } : prev)); }}
+                  className="w-fit"
+                >
+                  {(s.localModels ?? []).map((model) => <ToggleGroupItem key={model} value={model}>{model}</ToggleGroupItem>)}
+                </ToggleGroup>
+                <FieldDescription>{t("haiku 最快最省额度，sonnet 判定更稳，opus 最强但最慢最费额度。选好后点下方「保存配置」生效。")}</FieldDescription>
+              </Field>
             )}
             <div className={s.localClaude ? "hidden" : "grid gap-4 sm:grid-cols-2"}>
               <Field className="gap-2">

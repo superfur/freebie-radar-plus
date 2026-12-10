@@ -29,7 +29,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-local.ps1 -InstanceDir <�
 
 - 全部 AI 请求（入库审核、补审、语义去重、连通测试）都走桥接。
 - 库里保存的 API Key 在启动时清除；网页上提交的密钥、端点、模型不再生效，也不落库。
-- 「AI 引擎」页的端点 / 密钥 / 模型输入框隐藏，改为显示「正在使用本机的 Claude Code」。
+- 「AI 引擎」页的端点 / 密钥输入框隐藏，改为显示「正在使用本机的 Claude Code」，并提供 haiku / sonnet / opus 的模型切换。
 - 单次请求超时放宽到 150 秒，并发压到 2。
 
 去掉 `.env` 里的 `PLUS_AI_BRIDGE_URL` 并重启容器，就回到原来填端点和密钥的方式。
@@ -40,7 +40,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-local.ps1 -InstanceDir <�
 |---|---|---|
 | `PLUS_AI_BRIDGE_URL` | 空 | 站点访问桥接的地址，Docker Desktop 下是 `http://host.docker.internal:8791` |
 | `PLUS_AI_BRIDGE_TOKEN` | 脚本生成 | 桥接口令，至少 16 个字符；只是本机两个程序之间的口令，不是服务商密钥 |
-| `PLUS_AI_BRIDGE_MODEL` | `haiku` | 也可以是 `sonnet`、`opus`；越大越慢、越费额度 |
+| `PLUS_AI_BRIDGE_MODEL` | `sonnet` | 默认模型，也可以是 `haiku`、`opus`；之后可在网页「AI 引擎」里切换，网页上选的优先 |
 | `PLUS_AI_BRIDGE_PORT` / `PLUS_AI_BRIDGE_HOST` | `8791` / `127.0.0.1` | 桥接监听地址 |
 | `PLUS_AI_BRIDGE_PARALLEL` | `2` | 同时最多跑几个 claude 进程 |
 | `CLAUDE_BIN` | `claude` | claude 可执行文件路径 |

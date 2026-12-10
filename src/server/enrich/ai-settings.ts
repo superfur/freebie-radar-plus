@@ -2,7 +2,7 @@ import { config } from "../config.ts";
 import { normalizeAiProtocol, type AiProtocol } from "../../shared/ai-protocol.ts";
 import { normalizeModelProfile, type AiModelProfile } from "../../shared/ai-model.ts";
 import { requestAiText } from "./ai-client.ts";
-import { applyLocalAi, localAiBridge } from "./local-ai.ts";
+import { LOCAL_AI_MODELS, applyLocalAi, isLocalAiModel, localAiBridge } from "./local-ai.ts";
 import { lookup } from "node:dns/promises";
 import { assertPublicEndpoint, discoverModels, pinnedFetch, ModelDiscoveryError, type DiscoveredModel } from "./model-catalog.ts";
 import { all, get, run } from "../db.ts";
@@ -252,12 +252,12 @@ export function getAiSettings(): AiSettings {
 export function purgeStoredAiKeyForLocalMode(): boolean {
   if (!localAiBridge()) return false;
   const stored = storedAiSettings();
-  if (!stored.apiKey && !stored.baseUrl) return false;
+  if (!stored.apiKey && !stored.baseUrl && (!stored.model || isLocalAiModel(stored.model))) return false;
   const hadKey = Boolean(stored.apiKey);
   run(
     "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
     SETTINGS_KEY,
-    JSON.stringify({ ...stored, apiKey: "", baseUrl: "", model: "", protocol: "", profile: undefined, reasoningLevel: "" }),
+    JSON.stringify({ ...stored, apiKey: "", baseUrl: "", model: isLocalAiModel(stored.model) ? stored.model : "", protocol: "", profile: undefined, reasoningLevel: "" }),
     new Date().toISOString(),
   );
   return hadKey;
@@ -268,7 +268,7 @@ export function saveAiSettings(patch: Partial<AiSettings>): AiSettings {
   const cur = storedAiSettings();
   // 本机模式下连接相关的字段不接受网页提交，也不落库
   const next = local
-    ? { ...normalizeSettings({ ...patch, apiKey: undefined, baseUrl: undefined, model: undefined, protocol: undefined, profile: cur.profile, reasoningLevel: undefined }, cur), apiKey: "", baseUrl: "", model: "", protocol: "" as const }
+    ? { ...normalizeSettings({ ...patch, apiKey: undefined, baseUrl: undefined, model: undefined, protocol: undefined, profile: cur.profile, reasoningLevel: undefined }, cur), apiKey: "", baseUrl: "", model: isLocalAiModel(patch.model) ? patch.model : isLocalAiModel(cur.model) ? cur.model : "", protocol: "" as const }
     : normalizeSettings(patch, cur);
   run(
     "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
@@ -356,6 +356,8 @@ export function publicAiSettings(s = getAiSettings()) {
     aiDedupWindowHours: s.aiDedupWindowHours,
     // 本机 Claude Code 模式：没有服务商密钥这回事，桥接口令不对外显示
     localClaude: Boolean(localAiBridge()),
+    /** 本机模式下可切换的模型；非本机模式为空数组 */
+    localModels: localAiBridge() ? [...LOCAL_AI_MODELS] : [],
     hasKey: localAiBridge() ? false : Boolean(s.apiKey),
     keyHint: localAiBridge() || !s.apiKey ? "" : "••••" + s.apiKey.slice(-4),
     ready: aiReady(s),
@@ -556,7 +558,7 @@ export async function testAiConnection(
   const local = localAiBridge();
   const s: AiSettings = local
     // 本机模式：目标固定是环境变量里的桥接地址，不采用调用方草稿里的端点 / 模型 / 密钥
-    ? applyLocalAi({ ...normalizeSettings({ ...draft, apiKey: undefined, baseUrl: undefined, model: undefined, protocol: undefined }, cur), enabled: true }, local)
+    ? applyLocalAi({ ...normalizeSettings({ ...draft, apiKey: undefined, baseUrl: undefined, model: isLocalAiModel(draft?.model) ? draft.model : undefined, protocol: undefined }, cur), enabled: true }, local)
     : {
         ...normalizeSettings(draft ?? {}, cur),
         enabled: true, // 测试接口允许在开启总开关前先验证连通性
@@ -715,7 +717,7 @@ export function resolveDraftKey(rawBody: unknown, draftBaseUrl: string, cur: AiS
 export async function listAvailableModels(
   draft?: Partial<AiSettings>,
 ): Promise<{ ok: boolean; models: DiscoveredModel[]; error?: string }> {
-  if (localAiBridge()) return { ok: false, models: [], error: "本机 Claude Code 模式下模型由 PLUS_AI_BRIDGE_MODEL 决定" };
+  if (localAiBridge()) return { ok: false, models: [], error: "本机 Claude Code 模式下请直接在上方切换模型" };
   const cur = getAiSettings();
   const s = normalizeSettings(draft ?? {}, cur);
   if (!s.baseUrl.trim()) return { ok: false, models: [], error: "请先填写 API 端点" };
