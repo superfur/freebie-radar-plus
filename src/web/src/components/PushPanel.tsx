@@ -327,7 +327,7 @@ export function PushPanel({
       )}
       {/* 总开关 + 实时状态 */}
       <Card>
-        <CardHeader>
+        <CardHeader className="max-sm:has-data-[slot=card-action]:grid-cols-1">
           <CardTitle className="flex items-center gap-2">
             <BellRing className="size-4 text-muted-foreground" />
             {s.deliverVia === "webhook" ? "Webhook" : "Telegram"} {t("自动推送")}
@@ -339,7 +339,7 @@ export function PushPanel({
                 : t("实时监控中 · {mode}", { mode: s.pushTiming === "wait_ai" ? t("先过 AI 再推") : t("极速抢码先推后审") })
               : t("已暂停推送，仅本地收集入库")}
           </CardDescription>
-          <CardAction className="flex flex-wrap justify-end gap-2">
+          <CardAction className="flex flex-wrap justify-end gap-2 max-sm:col-start-1 max-sm:row-span-1 max-sm:row-start-auto max-sm:justify-start max-sm:justify-self-start">
             {payload?.defaults && (
               <Button
                 type="button"

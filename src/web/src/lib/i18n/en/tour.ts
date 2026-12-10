@@ -15,8 +15,8 @@ export const EN_TOUR: Record<string, string> = {
   "搜索": "Search",
   "按 / 聚焦搜索框，回车把关键词带进资源流；右边的按钮是去第三方来源检索。":
     "Press / to focus the search box and Enter to apply the keyword to the feed; the button on the right searches third-party sources.",
-  "点这里能拿到当前筛选的订阅链接（手机上先展开「更多工具」）；登录后还有套用个人屏蔽规则的专属地址。":
-    "Click here for a feed URL matching the current filters (on a phone, open “More tools” first); signed-in users also get a private URL that applies their own block words.",
+  "点这里能拿到当前筛选的订阅链接（手机上先点左上角的按钮打开侧栏）；登录后还有套用个人屏蔽规则的专属地址。":
+    "Click here for a feed URL matching the current filters (on a phone, tap the top-left button to open the sidebar first); signed-in users also get a private URL that applies their own block words.",
   "推送与 Bot": "Push and bots",
   "在「我的」里绑定自己的 Telegram Bot 或 Webhook，按个人规则收推送，不会打扰别人。":
     "Bind your own Telegram bot or webhook under “My” to receive pushes by your own rules without bothering anyone else.",
