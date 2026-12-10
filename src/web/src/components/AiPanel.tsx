@@ -364,7 +364,7 @@ export function AiPanel({
     void save({ sourceIds: next });
   };
 
-  const canTest = Boolean(form.baseUrl.trim() && form.model.trim());
+  const canTest = Boolean(s.localClaude || (form.baseUrl.trim() && form.model.trim()));
 
   return (
     <div className="flex flex-col gap-6">
@@ -392,7 +392,7 @@ export function AiPanel({
           </CardTitle>
           <CardDescription className="break-words">
             {s.baseUrl ? s.model + " @ " + s.baseUrl.replace(/^https?:\/\//, "") : t("还没有配置端点")}
-            {s.hasKey ? " · Key " + s.keyHint : t(" · 未设置 Key")}
+            {s.localClaude ? t(" · 本机 Claude Code，不使用 API Key") : s.hasKey ? " · Key " + s.keyHint : t(" · 未设置 Key")}
             {t(" · 推送前等待/极速抢码时机请到「推送规则」设置")}
           </CardDescription>
           <CardAction className="max-sm:col-start-1 max-sm:row-span-1 max-sm:row-start-auto max-sm:justify-self-start">
@@ -884,7 +884,14 @@ export function AiPanel({
 
         <CardContent>
           <FieldGroup className="gap-6">
-            <div className="grid gap-4 sm:grid-cols-2">
+            {s.localClaude && (
+              <Alert>
+                <Bot />
+                <AlertTitle>{t("正在使用本机的 Claude Code")}</AlertTitle>
+                <AlertDescription>{t("AI 请求经本机的桥接程序交给已登录的 Claude Code，不使用也不保存任何 API Key。端点和模型由 .env 里的 PLUS_AI_BRIDGE_URL、PLUS_AI_BRIDGE_MODEL 决定；每次调用约 10 秒，会消耗你的 Claude 额度。")}</AlertDescription>
+              </Alert>
+            )}
+            <div className={s.localClaude ? "hidden" : "grid gap-4 sm:grid-cols-2"}>
               <Field className="gap-2">
                 <FieldLabel htmlFor="ai-base-url" className="min-h-8 items-center">{t("API 端点")}</FieldLabel>
                 <Input
@@ -948,7 +955,7 @@ export function AiPanel({
             </div>
 
             {/* 模型档案：容量、视觉与思考档位；探测后会预填，也能手改 */}
-            <ModelProfileFields
+            {!s.localClaude && <ModelProfileFields
               profile={form.profile ?? {}}
               reasoningLevel={form.reasoningLevel ?? ""}
               // 函数式更新：同一事件里 profile 与 reasoningLevel 可能各改一次，
@@ -956,7 +963,7 @@ export function AiPanel({
               onReasoningLevel={(reasoningLevel) => setForm((prev) => (prev ? { ...prev, reasoningLevel } : prev))}
               onChange={(profile) => setForm((prev) => (prev ? { ...prev, profile } : prev))}
               showThinking={form.protocol === "anthropic"}
-            />
+            />}
 
             <FieldSeparator />
 

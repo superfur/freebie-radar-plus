@@ -24,6 +24,7 @@ import { getBuildInfo } from "./updater.ts";
 import { registerSecurity } from "./security.ts";
 import { registerSeo } from "./seo.ts";
 import { registerPicks } from "./picks.ts";
+import { purgeStoredAiKeyForLocalMode } from "./enrich/ai-settings.ts";
 import { reconcileFixedSourceCategories } from "./source-settings.ts";
 import { refreshTitleAliasMap } from "./enrich/alias.ts";
 import { getSiteFeedToken, loginRequiredIgnoredReason, loginWallActive, siteFeedTokenSource } from "./login-wall.ts";
@@ -106,6 +107,8 @@ registerApi(app);
 registerSeo(app);
 // freebie-radar-plus：每日选稿与发布到云服务器（/api/plus/picks/*，仅管理员）
 registerPicks(app);
+// freebie-radar-plus：本机 Claude Code 模式下，清掉库里残留的服务商 API Key
+if (purgeStoredAiKeyForLocalMode()) console.log("[ai] 已切到本机 Claude Code 模式，库里保存的 API Key 已清除");
 // Hono 的 serveStatic 的 root/path 都相对 process.cwd()，传绝对路径会拼出错误路径；
 // 另外带 hash 的 assets 应该长缓存，index.html 必须 no-store，否则发版后用户会拿到旧 HTML 白屏。
 const webDistAbs = fileURLToPath(new URL("../../dist/web", import.meta.url));
