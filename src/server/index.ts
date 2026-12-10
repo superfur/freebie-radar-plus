@@ -24,6 +24,7 @@ import { getBuildInfo } from "./updater.ts";
 import { registerSecurity } from "./security.ts";
 import { registerSeo } from "./seo.ts";
 import { registerPicks } from "./picks.ts";
+import { registerPlusReview } from "./plus-review.ts";
 import { purgeStoredAiKeyForLocalMode } from "./enrich/ai-settings.ts";
 import { reconcileFixedSourceCategories } from "./source-settings.ts";
 import { refreshTitleAliasMap } from "./enrich/alias.ts";
@@ -107,6 +108,8 @@ registerApi(app);
 registerSeo(app);
 // freebie-radar-plus：每日选稿与发布到云服务器（/api/plus/picks/*，仅管理员）
 registerPicks(app);
+// freebie-radar-plus：本机定时任务取待审 / 写回判定（/api/plus/review/*），以及本机 AI 方式的切换
+registerPlusReview(app);
 // freebie-radar-plus：本机 Claude Code 模式下，清掉库里残留的服务商 API Key
 if (purgeStoredAiKeyForLocalMode()) console.log("[ai] 已切到本机 Claude Code 模式，库里保存的 API Key 已清除");
 // Hono 的 serveStatic 的 root/path 都相对 process.cwd()，传绝对路径会拼出错误路径；

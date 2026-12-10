@@ -93,6 +93,8 @@ export function loginWallExemptPath(path: string): boolean {
   if (path.startsWith("/api/auth/")) return true;
   if (path === "/api/site/bootstrap") return true;
   if (path.startsWith("/api/ingest")) return true;
+  // freebie-radar-plus：自带 PLUS_REVIEW_TOKEN 校验
+  if (path.startsWith("/api/plus/review/")) return true;
   // /api/rss 与 /rss.xml 是同一个 handler，token 校验在 publicFeed 里（见 feedTokenAccepted）
   if (path === "/api/rss") return true;
   return false;

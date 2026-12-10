@@ -80,6 +80,11 @@ export type AppliedVerdict = {
   reason: string | null;
 };
 
+/** 外部（本机定时任务）写回的判定，和站点自己调 AI 得到的判定走同一套落库逻辑。freebie-radar-plus 新增 */
+export function applyExternalVerdict(itemId: number, verdict: AiVerdict): AppliedVerdict | null {
+  return applyVerdictToItem(itemId, verdict);
+}
+
 function applyVerdictToItem(itemId: number, verdict: AiVerdict): AppliedVerdict | null {
   const nextCategory = isCategory(verdict.category) ? verdict.category : null;
   const nextObtain = verdict.obtain && VALID_OBTAIN.has(verdict.obtain) ? verdict.obtain : null;

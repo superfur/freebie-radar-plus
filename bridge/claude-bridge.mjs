@@ -27,8 +27,8 @@
 import { createServer as createHttpServer } from "node:http";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -39,6 +39,23 @@ const KNOWN_MODELS = ["haiku", "sonnet", "opus"];
 function sameToken(given, expected) {
   if (typeof given !== "string" || !expected) return false;
   return timingSafeEqual(createHash("sha256").update(given).digest(), createHash("sha256").update(expected).digest());
+}
+
+/**
+ * 读凭据文件：只认 ANTHROPIC_* 、CLAUDE_CODE_* 和代理变量，别的行忽略。文件不存在返回空对象。
+ * @returns {Record<string, string>}
+ */
+export function readAuthEnv(file) {
+  let text;
+  try { text = readFileSync(file, "utf8"); } catch { return {}; }
+  const out = {};
+  for (const line of text.replace(/^\uFEFF/, "").split(/\r?\n/)) {
+    const m = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/.exec(line);
+    if (!m || !/^(ANTHROPIC_[A-Z0-9_]+|CLAUDE_CODE_[A-Z0-9_]+|HTTPS?_PROXY|NO_PROXY|ALL_PROXY)$/i.test(m[1])) continue;
+    const value = m[2].replace(/^(['"])(.*)\1$/, "$2");
+    if (value) out[m[1]] = value;
+  }
+  return out;
 }
 
 /** 把 OpenAI 的 messages 拆成一段系统提示词和一段用户输入 */
@@ -55,7 +72,7 @@ export function splitMessages(messages) {
  * 调一次本机的 claude。runner 可注入，测试时不真的起进程。
  * @returns {Promise<{ text: string, usage: object | null }>}
  */
-export function runClaude({ bin, model, system, user, timeoutMs, workDir, spawnImpl = spawn }) {
+export function runClaude({ bin, model, system, user, timeoutMs, workDir, env = {}, spawnImpl = spawn }) {
   return new Promise((resolvePromise, reject) => {
     const dir = mkdtempSync(join(workDir, "req-"));
     const cleanup = () => { try { rmSync(dir, { recursive: true, force: true }); } catch { /* 清不掉就留着 */ } };
@@ -71,7 +88,7 @@ export function runClaude({ bin, model, system, user, timeoutMs, workDir, spawnI
     let child;
     try {
       // 在空目录里跑：不读任何项目的 CLAUDE.md；不经过 shell，参数不会被二次解析
-      child = spawnImpl(bin, args, { cwd: dir, windowsHide: true, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, MAX_THINKING_TOKENS: "0" } });
+      child = spawnImpl(bin, args, { cwd: dir, windowsHide: true, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, ...env, MAX_THINKING_TOKENS: "0" } });
     } catch (err) {
       cleanup();
       return reject(new Error("启动 claude 失败：" + (err instanceof Error ? err.message : String(err))));
@@ -111,6 +128,8 @@ export function createBridge(options = {}) {
   const parallel = Math.max(1, Math.min(Number(options.parallel ?? process.env.PLUS_AI_BRIDGE_PARALLEL ?? 2) || 2, 8));
   const timeoutMs = Math.max(5_000, Number(options.timeoutMs ?? 150_000));
   const run = options.run ?? runClaude;
+  // 只给 claude 子进程用的环境变量（代理地址、登录凭据），不进桥接自己的日志和响应
+  const childEnv = options.childEnv ?? {};
   const workDir = resolve(options.workDir ?? join(tmpdir(), "claude-bridge"));
   mkdirSync(workDir, { recursive: true });
 
@@ -159,7 +178,7 @@ export function createBridge(options = {}) {
       await acquire();
       const started = Date.now();
       try {
-        const { text, usage } = await run({ bin, model, system: parts.system, user: parts.user, timeoutMs, workDir });
+        const { text, usage } = await run({ bin, model, system: parts.system, user: parts.user, timeoutMs, workDir, env: childEnv });
         stats.succeeded += 1;
         stats.lastOkAt = new Date().toISOString();
         console.log(`[bridge] ok model=${model} in=${parts.user.length}字 out=${text.length}字 ${Date.now() - started}ms`);
@@ -190,7 +209,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   if (envAt > 0 && process.argv[envAt + 1]) process.loadEnvFile(resolve(process.argv[envAt + 1]));
   const port = Number(process.env.PLUS_AI_BRIDGE_PORT ?? 8791) || 8791;
   const host = process.env.PLUS_AI_BRIDGE_HOST ?? "127.0.0.1";
-  createBridge().listen(port, host, () => {
+  // 命令行的 Claude Code 用代理 / 网关登录时，凭据写在这个文件里（不进仓库，也不放站点的 .env：那个文件会整份传进容器）
+  const authFile = process.env.PLUS_AI_BRIDGE_AUTH_ENV || join(homedir(), ".config", "freebie-radar", "bridge.env");
+  const childEnv = readAuthEnv(authFile);
+  console.log(`[bridge] auth: ${Object.keys(childEnv).length ? Object.keys(childEnv).join(", ") + " 来自 " + authFile : "用终端里 claude 自己的登录（没有 " + authFile + "）"}`);
+  createBridge({ childEnv }).listen(port, host, () => {
     console.log(`[bridge] listening on http://${host}:${port}  model=${process.env.PLUS_AI_BRIDGE_MODEL || "sonnet"}  claude=${process.env.CLAUDE_BIN ?? "claude"}`);
   });
 }

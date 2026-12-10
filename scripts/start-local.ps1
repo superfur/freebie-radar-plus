@@ -52,6 +52,14 @@ if (-not (Get-EnvValue "PLUS_AI_BRIDGE_TOKEN")) {
 }
 if (-not (Get-EnvValue "PLUS_AI_BRIDGE_URL")) { $add += "PLUS_AI_BRIDGE_URL=http://host.docker.internal:$port" }
 if (-not (Get-EnvValue "PLUS_AI_BRIDGE_MODEL")) { $add += "PLUS_AI_BRIDGE_MODEL=sonnet" }
+# Claude 应用定时任务方式用的口令（只能取待审条目、写回判定）
+$reviewToken = Get-EnvValue "PLUS_REVIEW_TOKEN"
+if (-not $reviewToken) {
+  $bytes = New-Object byte[] 24
+  [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+  $reviewToken = [Convert]::ToBase64String($bytes).Replace("+", "-").Replace("/", "_").TrimEnd("=")
+  $add += "PLUS_REVIEW_TOKEN=$reviewToken"
+}
 $lines = @(Get-Content $envFile -Encoding UTF8)
 # 不再使用服务商的密钥：从 .env 里去掉（库里存的那份由站点启动时清除）
 $kept = @($lines | Where-Object { $_ -notmatch "^\s*AI_(API_KEY|BASE_URL|MODEL|PROTOCOL)=." })
@@ -62,6 +70,13 @@ if ($add.Count -or $removed) {
   [System.IO.File]::WriteAllLines($envFile, $kept, (New-Object System.Text.UTF8Encoding($false)))
   ".env: added $($add.Count) line(s), removed $removed provider key line(s)"
 }
+
+# 定时任务里的会话通过 scripts\review-local.mjs 读这个文件（放在用户目录下，不进仓库）
+$sitePort = Get-EnvValue "PORT"
+if (-not $sitePort) { $sitePort = "8788" }
+$confDir = Join-Path $env:USERPROFILE ".config\freebie-radar"
+New-Item -ItemType Directory -Force -Path $confDir | Out-Null
+[System.IO.File]::WriteAllLines((Join-Path $confDir "review.env"), @("RADAR_URL=http://127.0.0.1:$sitePort", "RADAR_REVIEW_TOKEN=$reviewToken"), (New-Object System.Text.UTF8Encoding($false)))
 
 # ---- 2. 桥接 ----
 $healthy = $false
