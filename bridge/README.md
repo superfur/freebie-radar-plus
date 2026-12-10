@@ -1,5 +1,8 @@
 # 本机 Claude Code 桥接
 
+> 这是两种本机 AI 方式里的「命令行的订阅（实时）」。另一种是 Claude 应用的定时任务，两种可以在网页上切换，总览见 `docs/local-ai.md`。
+> 命令行走代理 / 网关登录时，凭据写在 `%USERPROFILE%.configreebie-radarridge.env`，见总览里的说明。
+
 站点跑在 Docker 里，AI 定级改由本机已登录的 Claude Code 完成，不需要任何模型服务商的 API Key。
 
 ```
