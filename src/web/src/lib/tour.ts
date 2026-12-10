@@ -61,7 +61,7 @@ export function tourSteps(ctx: TourContext): TourStep[] {
       id: "rss",
       target: "rss",
       title: t("RSS 订阅"),
-      body: t("点这里能拿到当前筛选的订阅链接（手机上先展开「更多工具」）；登录后还有套用个人屏蔽规则的专属地址。"),
+      body: t("点这里能拿到当前筛选的订阅链接（手机上先点左上角的按钮打开侧栏）；登录后还有套用个人屏蔽规则的专属地址。"),
     },
     {
       id: "push",

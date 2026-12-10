@@ -26,6 +26,11 @@ export function findVisibleTourTarget(target: string | null): HTMLElement | null
   for (const el of document.querySelectorAll<HTMLElement>(`[data-tour="${target}"]`)) {
     if (isMeasurable(el)) return el;
   }
+  // freebie-radar-plus：目标收在侧栏里而侧栏没展开时（手机，或桌面把侧栏收起），
+  // 退回到声明了 data-tour-fallback 的元素（侧栏开关按钮），导览不至于整步跳过。
+  for (const el of document.querySelectorAll<HTMLElement>(`[data-tour-fallback~="${target}"]`)) {
+    if (isMeasurable(el)) return el;
+  }
   return null;
 }
 

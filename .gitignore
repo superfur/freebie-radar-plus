@@ -25,3 +25,4 @@ __pycache__/
 # 评审/审查临时工作区
 .qa-*/
 .qa3/
+Dockerfile.local.tmp

@@ -22,6 +22,7 @@ import { blocklistBackfillNeedsAwait, ensureBlockedItemsBackfill } from "./enric
 import { purgeExpiredSessions } from "./auth.ts";
 import { getBuildInfo } from "./updater.ts";
 import { registerSecurity } from "./security.ts";
+import { registerSeo } from "./seo.ts";
 import { reconcileFixedSourceCategories } from "./source-settings.ts";
 import { refreshTitleAliasMap } from "./enrich/alias.ts";
 import { getSiteFeedToken, loginRequiredIgnoredReason, loginWallActive, siteFeedTokenSource } from "./login-wall.ts";
@@ -100,6 +101,8 @@ if (slowLog.lagThresholdMs > 0) {
 }
 
 registerApi(app);
+// freebie-radar-plus：给搜索引擎的服务端渲染页面（/deals、/item/:id、sitemap、robots），要排在静态文件兜底之前
+registerSeo(app);
 // Hono 的 serveStatic 的 root/path 都相对 process.cwd()，传绝对路径会拼出错误路径；
 // 另外带 hash 的 assets 应该长缓存，index.html 必须 no-store，否则发版后用户会拿到旧 HTML 白屏。
 const webDistAbs = fileURLToPath(new URL("../../dist/web", import.meta.url));
