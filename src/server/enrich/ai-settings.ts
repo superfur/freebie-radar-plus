@@ -2,7 +2,7 @@ import { config } from "../config.ts";
 import { normalizeAiProtocol, type AiProtocol } from "../../shared/ai-protocol.ts";
 import { normalizeModelProfile, type AiModelProfile } from "../../shared/ai-model.ts";
 import { requestAiText } from "./ai-client.ts";
-import { LOCAL_AI_MODELS, applyLocalAi, availableLocalAiModes, isLocalAiModel, localAiBridge, localAiMode, localReviewStatus } from "./local-ai.ts";
+import { LOCAL_AI_MODELS, LOCAL_REVIEW_MODELS, applyLocalAi, availableLocalAiModes, isLocalAiModel, localAiBridge, localAiMode, localReviewModel, localReviewStatus } from "./local-ai.ts";
 import { lookup } from "node:dns/promises";
 import { assertPublicEndpoint, discoverModels, pinnedFetch, ModelDiscoveryError, type DiscoveredModel } from "./model-catalog.ts";
 import { all, get, run } from "../db.ts";
@@ -366,6 +366,9 @@ export function publicAiSettings(s = getAiSettings()) {
     localModels: localAiMode() === "bridge" ? [...LOCAL_AI_MODELS] : [],
     /** 定时任务方式的进度 */
     localReview: localAiMode() === "pull" ? localReviewStatus() : null,
+    /** 定时任务方式下判定用的模型（"" = 跟随定时任务自己的模型）与可选项 */
+    localReviewModel: localAiMode() === "pull" ? localReviewModel() : "",
+    localReviewModels: localAiMode() === "pull" ? [...LOCAL_REVIEW_MODELS] : [],
     hasKey: localAiMode() ? false : Boolean(s.apiKey),
     keyHint: localAiMode() || !s.apiKey ? "" : "••••" + s.apiKey.slice(-4),
     ready: aiReady(s),
