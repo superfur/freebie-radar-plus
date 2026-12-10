@@ -249,6 +249,8 @@ learnFromFeedback: boolean;
   aiDedupWindowHours: number;
   hasKey: boolean;
   keyHint: string;
+  /** freebie-radar-plus：AI 走本机 Claude Code（PLUS_AI_BRIDGE_URL），不使用 API Key */
+  localClaude?: boolean;
   ready: boolean;
   promptIsDefault: boolean;
   defaultPrompt: string;

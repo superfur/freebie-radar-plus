@@ -41,4 +41,8 @@ export const EN_PLUS: Record<string, string> = {
   "复制 Markdown": "Copy Markdown",
   "复制纯文本": "Copy plain text",
   "恢复为自动候选": "Reset to automatic candidates",
+  " · 本机 Claude Code，不使用 API Key": " · local Claude Code, no API key",
+  "正在使用本机的 Claude Code": "Using the Claude Code on this machine",
+  "AI 请求经本机的桥接程序交给已登录的 Claude Code，不使用也不保存任何 API Key。端点和模型由 .env 里的 PLUS_AI_BRIDGE_URL、PLUS_AI_BRIDGE_MODEL 决定；每次调用约 10 秒，会消耗你的 Claude 额度。":
+    "AI requests go through the local bridge to your signed-in Claude Code; no API key is used or stored. The endpoint and model come from PLUS_AI_BRIDGE_URL and PLUS_AI_BRIDGE_MODEL in .env. Each call takes about 10 seconds and uses your Claude quota.",
 };

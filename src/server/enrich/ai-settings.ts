@@ -2,6 +2,7 @@ import { config } from "../config.ts";
 import { normalizeAiProtocol, type AiProtocol } from "../../shared/ai-protocol.ts";
 import { normalizeModelProfile, type AiModelProfile } from "../../shared/ai-model.ts";
 import { requestAiText } from "./ai-client.ts";
+import { applyLocalAi, localAiBridge } from "./local-ai.ts";
 import { lookup } from "node:dns/promises";
 import { assertPublicEndpoint, discoverModels, pinnedFetch, ModelDiscoveryError, type DiscoveredModel } from "./model-catalog.ts";
 import { all, get, run } from "../db.ts";
@@ -222,7 +223,8 @@ export function normalizeAiTags(raw: unknown): string[] {
   return out;
 }
 
-export function getAiSettings(): AiSettings {
+/** 库里存的设置原样（不含本机 Claude Code 模式的覆盖） */
+function storedAiSettings(): AiSettings {
   const row = get<{ value: string }>("SELECT value FROM settings WHERE key = ?", SETTINGS_KEY);
   if (!row) return { ...DEFAULT_AI_SETTINGS };
   try {
@@ -233,16 +235,48 @@ export function getAiSettings(): AiSettings {
   }
 }
 
+/** 生效的设置：本机 Claude Code 模式下，端点 / 模型 / 口令由环境变量决定（见 local-ai.ts） */
+export function getAiSettings(): AiSettings {
+  const stored = storedAiSettings();
+  const bridge = localAiBridge();
+  // 本机模式不依赖 AI_BASE_URL：没存过设置时 enabled 的默认值是 false，这里视为开启
+  if (!bridge) return stored;
+  const hasRow = Boolean(get<{ value: string }>("SELECT value FROM settings WHERE key = ?", SETTINGS_KEY));
+  return applyLocalAi(hasRow ? stored : { ...stored, enabled: true }, bridge);
+}
+
+/**
+ * 本机 Claude Code 模式启动时调用一次：把库里残留的服务商密钥和端点清掉。
+ * @returns 是否真的清掉了一个密钥
+ */
+export function purgeStoredAiKeyForLocalMode(): boolean {
+  if (!localAiBridge()) return false;
+  const stored = storedAiSettings();
+  if (!stored.apiKey && !stored.baseUrl) return false;
+  const hadKey = Boolean(stored.apiKey);
+  run(
+    "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+    SETTINGS_KEY,
+    JSON.stringify({ ...stored, apiKey: "", baseUrl: "", model: "", protocol: "", profile: undefined, reasoningLevel: "" }),
+    new Date().toISOString(),
+  );
+  return hadKey;
+}
+
 export function saveAiSettings(patch: Partial<AiSettings>): AiSettings {
-  const cur = getAiSettings();
-  const next = normalizeSettings(patch, cur);
+  const local = localAiBridge();
+  const cur = storedAiSettings();
+  // 本机模式下连接相关的字段不接受网页提交，也不落库
+  const next = local
+    ? { ...normalizeSettings({ ...patch, apiKey: undefined, baseUrl: undefined, model: undefined, protocol: undefined, profile: cur.profile, reasoningLevel: undefined }, cur), apiKey: "", baseUrl: "", model: "", protocol: "" as const }
+    : normalizeSettings(patch, cur);
   run(
     "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
     SETTINGS_KEY,
     JSON.stringify(next),
     new Date().toISOString(),
   );
-  return next;
+  return local ? getAiSettings() : next;
 }
 
 /** 运行时是否真的能调 AI（开关开、端点与模型都有）。 */
@@ -320,8 +354,10 @@ export function publicAiSettings(s = getAiSettings()) {
     feedbackLimit: s.feedbackLimit,
     aiDedupEnabled: s.aiDedupEnabled,
     aiDedupWindowHours: s.aiDedupWindowHours,
-    hasKey: Boolean(s.apiKey),
-    keyHint: s.apiKey ? "••••" + s.apiKey.slice(-4) : "",
+    // 本机 Claude Code 模式：没有服务商密钥这回事，桥接口令不对外显示
+    localClaude: Boolean(localAiBridge()),
+    hasKey: localAiBridge() ? false : Boolean(s.apiKey),
+    keyHint: localAiBridge() || !s.apiKey ? "" : "••••" + s.apiKey.slice(-4),
     ready: aiReady(s),
     promptIsDefault: !s.systemPrompt.trim(),
     defaultPrompt: DEFAULT_PROMPT,
@@ -517,22 +553,31 @@ export async function testAiConnection(
   error?: string;
 }> {
   const cur = getAiSettings();
-  const s: AiSettings = {
-    ...normalizeSettings(draft ?? {}, cur),
-    enabled: true, // 测试接口允许在开启总开关前先验证连通性
-    // 目标地址是调用方给的，不能无条件把库里的密钥带上；与探测共用同一套口径。
-    apiKey: resolveDraftKey(draft, normalizeSettings(draft ?? {}, cur).baseUrl, cur),
-  };
+  const local = localAiBridge();
+  const s: AiSettings = local
+    // 本机模式：目标固定是环境变量里的桥接地址，不采用调用方草稿里的端点 / 模型 / 密钥
+    ? applyLocalAi({ ...normalizeSettings({ ...draft, apiKey: undefined, baseUrl: undefined, model: undefined, protocol: undefined }, cur), enabled: true }, local)
+    : {
+        ...normalizeSettings(draft ?? {}, cur),
+        enabled: true, // 测试接口允许在开启总开关前先验证连通性
+        // 目标地址是调用方给的，不能无条件把库里的密钥带上；与探测共用同一套口径。
+        apiKey: resolveDraftKey(draft, normalizeSettings(draft ?? {}, cur).baseUrl, cur),
+      };
   if (!s.baseUrl || !s.model) {
     return { ok: false, ms: 0, model: s.model, results: [], error: "请先填写 API 端点与模型名" };
   }
   // 连通测试同样会向调用方填的地址发真实请求，地址校验口径与探测保持一致。
   // 校验通过后要用解析到的 IP 钉住 socket：只校验不钉住，两次解析之间的 DNS 变化
   // （rebinding）就能把请求引到内网。
-  let pin: ReturnType<typeof pinnedFetch> | null = null;
+  let pin: { fetch: typeof fetch; dispose: () => void } | null = null;
   try {
-    const { pinned } = await assertPublicEndpoint(s.baseUrl, options.resolve);
-    pin = pinnedFetch(pinned);
+    if (local) {
+      // 桥接程序就在本机 / 宿主机上，地址来自站长自己的环境变量，不走「禁止内网地址」的校验
+      pin = { fetch, dispose: () => {} };
+    } else {
+      const { pinned } = await assertPublicEndpoint(s.baseUrl, options.resolve);
+      pin = pinnedFetch(pinned);
+    }
   } catch (err) {
     return {
       ok: false, ms: 0, model: s.model, results: [],
@@ -670,6 +715,7 @@ export function resolveDraftKey(rawBody: unknown, draftBaseUrl: string, cur: AiS
 export async function listAvailableModels(
   draft?: Partial<AiSettings>,
 ): Promise<{ ok: boolean; models: DiscoveredModel[]; error?: string }> {
+  if (localAiBridge()) return { ok: false, models: [], error: "本机 Claude Code 模式下模型由 PLUS_AI_BRIDGE_MODEL 决定" };
   const cur = getAiSettings();
   const s = normalizeSettings(draft ?? {}, cur);
   if (!s.baseUrl.trim()) return { ok: false, models: [], error: "请先填写 API 端点" };
