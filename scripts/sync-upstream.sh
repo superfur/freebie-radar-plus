@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# 同步原仓库（ZiChuanLan/freebie-radar）的更新到本仓库。
+# 同步原仓库（ZiChuanLan/freebie-radar）的更新到本仓库。每次同步更新两条线：
+#   main  原版镜像：和原仓库 main 保持一模一样，只快进、不放我们的改动
+#   plus  定制版：新界面 + bun + 我们自己的功能，把原仓库的更新合并进来
 #
-#   bash scripts/sync-upstream.sh            只看报告：上游多了什么、哪些文件和我们的改动重叠、会不会冲突
-#   bash scripts/sync-upstream.sh --merge    在新分支 sync/upstream-<日期> 上执行合并（要求工作区干净）
+#   bash scripts/sync-upstream.sh            只看报告：两条线各落后多少、哪些文件重叠、会不会冲突
+#   bash scripts/sync-upstream.sh --mirror   只把 main 快进到原仓库最新并推送
+#   bash scripts/sync-upstream.sh --merge    先更新 main 镜像，再在 sync/upstream-<日期> 分支上把更新合进定制版
 #
 # 合并不会直接动当前分支：先在 sync 分支上合好、跑完 typecheck / test / build，再合回来。
 set -euo pipefail
@@ -14,6 +17,21 @@ URL=https://github.com/ZiChuanLan/freebie-radar.git
 
 git remote get-url "$UP" >/dev/null 2>&1 || git remote add "$UP" "$URL"
 git fetch "$UP" --tags --quiet
+git fetch origin main --quiet 2>/dev/null || true
+
+# ---- 原版镜像：origin/main 跟随原仓库 ----
+if git rev-parse --verify -q origin/main >/dev/null; then
+  mirror_behind=$(git rev-list --count "origin/main..$UP/$UB")
+  mirror_ahead=$(git rev-list --count "$UP/$UB..origin/main")
+  echo "原版镜像 main: 落后原仓库 $mirror_behind 个提交"
+  if [ "$mirror_ahead" != 0 ]; then
+    echo "  警告：main 上有 $mirror_ahead 个原仓库没有的提交，镜像不再干净，不会自动推送。"
+  elif [ "$mirror_behind" != 0 ] && { [ "${1:-}" = "--mirror" ] || [ "${1:-}" = "--merge" ]; }; then
+    git push origin "$UP/$UB:refs/heads/main"   # 只允许快进，非快进会被拒绝
+    echo "  main 已快进到 $(git describe --tags --always "$UP/$UB")"
+  fi
+fi
+[ "${1:-}" = "--mirror" ] && exit 0
 
 cur=$(git branch --show-current)
 base=$(git merge-base HEAD "$UP/$UB")

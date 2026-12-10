@@ -1,7 +1,8 @@
 name: Upstream sync check
 
-# 每周一检查原仓库有没有新提交；有就开（或更新）一个 issue 提醒同步。
-# 只提醒、不自动合并：界面已整体重写，上游的界面改动要人工跟进。
+# 每周一做两件事：
+#   1. 原版镜像：把 main 分支快进到原仓库最新（自动）
+#   2. 定制版：plus 落后时开（或更新）一个 issue 提醒同步（不自动合并，界面改动要人工跟进）
 # 注意：定时任务只在仓库的默认分支上生效。
 on:
   schedule:
@@ -9,7 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   issues: write
 
 env:
@@ -24,6 +25,14 @@ jobs:
         with:
           ref: ${{ env.OUR_BRANCH }}
           fetch-depth: 0
+
+      # GitHub 自带的「Sync fork」：只做快进，main 上若有额外提交会失败并保持不动。
+      # 原仓库改了 .github/workflows 时这一步可能因权限被拒，届时用本地脚本 --mirror 补。
+      - name: Mirror upstream into main
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/merge-upstream" -f branch=main --jq '.message'
 
       - name: Compare with upstream
         id: cmp
