@@ -4,6 +4,7 @@ import { decryptSecret, encryptSecret, maskBotToken } from "./crypto.ts";
 import { detectTelegramChatIds, isPermanentTelegramError, sendTelegramWith, type DetectedChat } from "./telegram.ts";
 import {
   DEFAULT_SETTINGS,
+  MAX_MESSAGE_CHARS,
   canEnterBatch,
   checkPushFilter,
   decide,
@@ -16,6 +17,9 @@ import {
   planInstant,
   normalizeSettings,
   sourceLabel,
+  splitBatchIntoSegments,
+  type BatchSegmentItem,
+  type ForcedSettingsKey,
   type PushRoute,
   type PushSettings,
 } from "./push.ts";
@@ -23,7 +27,9 @@ import { isBlocked, type BlockRule } from "./enrich/blocklist.ts";
 import { TitleDeduper, type DedupeEntry } from "./enrich/index.ts";
 import type { FreshItem } from "./collectors/index.ts";
 import { postWebhook as sendWebhook, validateWebhookUrl } from "./webhook.ts";
-import { buildCategoryMultipliers, reorderByPreference } from "./personalize.ts";
+import { buildPreferenceProfile, reorderByPreference } from "./personalize.ts";
+import { getAiSettings } from "./enrich/ai-settings.ts";
+import { broadcastPersonalPush, invalidatePersonalPushUserCache, pushSocketConnectionCount, toPushItemPayload } from "./push-ws.ts";
 
 /* ------------------------------------------------------------------ *
  * 个人推送配置
@@ -124,12 +130,89 @@ export type UserPushPatch = Partial<PushSettings> & {
   chatId?: string;
   useGlobalBlocks?: boolean;
   dailyEnabled?: boolean;
+  /** 仅本次请求有效（不落库）：用全站规则整份覆盖五项筛选口径；与通道无关，也不会改通道 */
+  copyFromGlobal?: boolean;
 };
 
+/**
+ * 「通道在开启状态下被直接切换」的拒绝文案：写清可执行的三步，而不是含糊的「请先关闭推送」。
+ * App 侧遇到 `code: "channel_locked"` 时会替用户把前两步做掉（关 → 切 → 再开）。
+ */
+export const CHANNEL_LOCKED_MESSAGE = "请先关闭推送 → 切换通道 → 再开启推送（通道在开启状态下不能直接切换）";
+export const CHANNEL_LOCKED_CODE = "channel_locked";
+
+/** 单独一个类型，路由才能把它翻译成带 `code` 的 400，App 不用靠猜文案。 */
+export class ChannelLockedError extends Error {
+  constructor() {
+    super(CHANNEL_LOCKED_MESSAGE);
+    this.name = "ChannelLockedError";
+  }
+}
+
+/** 个人推送里「被全站规则整份覆盖」的五项筛选口径。 */
+export type PushRuleSet = Pick<PushSettings, "kinds" | "obtainModes" | "categories" | "instantScore" | "batchScore">;
+
+/**
+ * 拷贝全站规则时实际被覆盖的五项（回执用，取自**落库后**的 settings，不用请求里的 raw）。
+ *
+ * 不再判断「用户此前有没有自定义过」：显式带 `copyFromGlobal` 就是「用全站覆盖我的设置」
+ * 的同意 —— 一个 `instantScore = 80` 的老用户点「复制全站规则」必须真的变成全站值，
+ * 否则这个按钮对老用户等于假的。安全性来自「没有任何自动路径会带这个 flag」：
+ * `src/web`、`app/lib`、采集/调度/日报路径零调用点（证据见 docs/push.md 与本仓 PR 说明），
+ * 谁以后给自动路径加上它，就等于把「静默覆盖用户规则」带了回来。
+ */
+export function ruleSetOf(settings: PushSettings): PushRuleSet {
+  return {
+    kinds: settings.kinds,
+    obtainModes: settings.obtainModes,
+    categories: settings.categories,
+    instantScore: settings.instantScore,
+    batchScore: settings.batchScore,
+  };
+}
+
+/**
+ * 全站规则的筛选口径（`copyFromGlobal` 的取值来源）。
+ * 个人设置里没有单一的 `minScore`：阈值就是 `instantScore` / `batchScore`，两项一起复制，
+ * 之后仍走既有的「batchScore 不得高于 instantScore」夹紧。
+ */
+/** copyFromGlobal 整份采纳的五项口径：客户端提交同名值时也以全站为准。 */
+const FORCED_FROM_GLOBAL: ForcedSettingsKey[] = ["kinds", "obtainModes", "categories", "instantScore", "batchScore"];
+
+function withGlobalRules(cur: PushSettings): PushSettings {
+  const global = getPushSettings();
+  return {
+    ...cur,
+    kinds: global.kinds,
+    obtainModes: global.obtainModes,
+    categories: global.categories,
+    instantScore: global.instantScore,
+    batchScore: global.batchScore,
+  };
+}
+
+/** 保存结果 + 「本次请求是否真的从全站复制了规则」的回执：只给 HTTP 路由用。 */
+export type SaveUserPushResult = { config: UserPushConfig; adopted: boolean };
+
+/** 内部调用方只要配置；需要回执（`adopted`）走 `saveUserPushConfigWithReceipt`。 */
 export function saveUserPushConfig(userId: number, patch: UserPushPatch): UserPushConfig {
+  return saveUserPushConfigWithReceipt(userId, patch).config;
+}
+
+export function saveUserPushConfigWithReceipt(userId: number, patch: UserPushPatch): SaveUserPushResult {
   const cur = getUserPushConfig(userId);
   const now = new Date().toISOString();
-  const nextSettings = normalizeSettings(patch, cur.settings);
+  // copyFromGlobal：显式请求即「同意用全站覆盖我的设置」，**与通道无关**。
+  //
+  // - 复制只改五项筛选口径，绝不改通道：通道只由 `deliverVia` 字段决定，而「复制全站规则」
+  //   这个动作不带它（App 的按钮只发 `{copyFromGlobal:true}`）。
+  // - 通道切换必须走「先 enabled=false 再改通道」两步（见下面的通道护栏），复制不掺和这件事。
+  // - 不再要求「此前没自定义过」，否则老用户点复制拿到的是假按钮；安全性来自「没有任何
+  //   自动路径会带这个 flag」（全仓零调用点，见 docs/push.md）。
+  const adoptGlobal = patch.copyFromGlobal === true;
+  // adoptGlobal 时这五项必须整份取自全站：客户端若同时提交了全量 settings，
+  // `"x" in raw` 的老规则会让 raw 全胜，把「采纳全站规则」悄悄覆盖掉。
+  const nextSettings = normalizeSettings(patch, adoptGlobal ? withGlobalRules(cur.settings) : cur.settings, adoptGlobal ? FORCED_FROM_GLOBAL : []);
   if (nextSettings.webhookUrl) validateWebhookUrl(nextSettings.webhookUrl);
   if (!/^\d{2}:\d{2}-\d{2}:\d{2}$/.test(nextSettings.quietHours) ||
       nextSettings.quietHours.split("-").some((part) => Number(part.slice(0, 2)) > 23 || Number(part.slice(3)) > 59)) {
@@ -138,7 +221,16 @@ export function saveUserPushConfig(userId: number, patch: UserPushPatch): UserPu
   try { new Intl.DateTimeFormat("en", { timeZone: nextSettings.timezone }); } catch { throw new Error("时区无效"); }
   // 阈值联动与上限夹紧，防止用户填出「攒批阈值 > 即时阈值」这种自相矛盾
   const instantScore = clampNum(nextSettings.instantScore, 0, 100, cur.settings.instantScore);
-  const batchScore = Math.min(clampNum(nextSettings.batchScore, 0, 100, cur.settings.batchScore), instantScore);
+  // 只提交即时门槛、没提交攒批门槛时（App 的滑块就是这种调用），按**出厂默认的比例**重算攒批门槛。
+  //
+  // 直接 `min(rawBatch, instantScore)` 会把攒批门槛永久夹低：默认 70/60 的配置拖到 50 变成 50/50，
+  // 再拖回 80 也还是 80/50 —— 用户只是调即时提醒，攒批门槛却被永久改掉了。
+  // 比例从 DEFAULT_SETTINGS 推导（60/70），默认值以后变了这里自动跟。
+  const keepsBatch = adoptGlobal || patch.instantScore === undefined || patch.batchScore !== undefined;
+  const rawBatchScore = keepsBatch
+    ? nextSettings.batchScore
+    : Math.round((instantScore * DEFAULT_SETTINGS.batchScore) / DEFAULT_SETTINGS.instantScore);
+  const batchScore = Math.min(clampNum(rawBatchScore, 0, 100, cur.settings.batchScore), instantScore);
   nextSettings.instantScore = instantScore;
   nextSettings.batchScore = batchScore;
   nextSettings.maxPerHour = clampNum(nextSettings.maxPerHour, 1, config.userPushMaxPerHour, cur.settings.maxPerHour);
@@ -159,10 +251,22 @@ export function saveUserPushConfig(userId: number, patch: UserPushPatch): UserPu
   }
 
   const enabled = typeof patch.enabled === "boolean" ? patch.enabled : cur.enabled;
+  // 任何方向改通道都必须先关推送：开着推送静默换通道，会让用户「原来的通道突然不再投递」
+  // （app → 其他还额外掉出全站广播，双向失联；其他 → app 则让 Telegram 悄悄停推）。
+  // 复制全站规则不会走到这里 —— 复制请求不带 deliverVia，通道只由显式的通道切换改。
+  if (nextSettings.deliverVia !== cur.settings.deliverVia && enabled) {
+    throw new ChannelLockedError();
+  }
   const chatId = typeof patch.chatId === "string" ? patch.chatId.trim().slice(0, 64) : cur.chatId;
   const useGlobalBlocks = typeof patch.useGlobalBlocks === "boolean" ? patch.useGlobalBlocks : cur.useGlobalBlocks;
   const dailyEnabled = typeof patch.dailyEnabled === "boolean" ? patch.dailyEnabled : cur.dailyEnabled;
-  const ready = nextSettings.deliverVia === "webhook" ? Boolean(nextSettings.webhookUrl) : Boolean(enc) && Boolean(chatId);
+  // app 通道没有必填凭据：投递目标就是该用户的在线长连接
+  const ready = nextSettings.deliverVia === "app"
+    ? true
+    : nextSettings.deliverVia === "webhook"
+      ? Boolean(nextSettings.webhookUrl)
+      : Boolean(enc) && Boolean(chatId);
+  // ready 对 app 恒为 true，走到这里的只有 telegram / webhook 两种缺凭据的情况
   if (enabled && !ready) throw new Error(nextSettings.deliverVia === "webhook" ? "请先保存 Webhook 地址再开启推送" : "请先保存 Bot Token 与 Chat ID 再开启推送");
   nextSettings.enabled = enabled;
 
@@ -191,7 +295,9 @@ export function saveUserPushConfig(userId: number, patch: UserPushPatch): UserPu
     dailyEnabled ? 1 : 0,
     now,
   );
-  return getUserPushConfig(userId);
+  // 全局群推的广播对象按「是否有 enabled 个人配置」筛选，保存后立即失效缓存
+  invalidatePersonalPushUserCache();
+  return { config: getUserPushConfig(userId), adopted: adoptGlobal };
 }
 
 function clampNum(v: unknown, min: number, max: number, fallback: number): number {
@@ -378,7 +484,7 @@ function recentUserSeeds(userId: number, includeQueued = true): DedupeEntry[] {
  * 启用中的用户
  * ------------------------------------------------------------------ */
 
-type ActiveUser = { userId: number; settings: PushSettings; chatId: string; token: string; useGlobalBlocks: boolean; via: "telegram" | "webhook" };
+type ActiveUser = { userId: number; settings: PushSettings; chatId: string; token: string; useGlobalBlocks: boolean; via: "telegram" | "webhook" | "app" };
 
 function activeUsers(userId?: number): ActiveUser[] {
   const rows = all<ConfigRow>(
@@ -388,7 +494,15 @@ function activeUsers(userId?: number): ActiveUser[] {
   const out: ActiveUser[] = [];
   for (const row of rows) {
     const settings = parseSettings(row.settings);
-    const via: "telegram" | "webhook" = settings.deliverVia === "webhook" ? "webhook" : "telegram";
+    const via: ActiveUser["via"] = settings.deliverVia === "webhook" ? "webhook" : settings.deliverVia === "app" ? "app" : "telegram";
+    if (via === "app") {
+      // 削峰：App 关着就没有连接，投递也无处可去。跳过既省掉整轮派发，
+      // 也避免 user_push_deliveries 里堆一批永远不会被读的 queued 行（还会挤占频控预算）。
+      // 代价是「离线不补发」，见 docs/push.md 与 App 设置页文案。
+      if (pushSocketConnectionCount(row.user_id) === 0) continue;
+      out.push({ userId: row.user_id, settings, chatId: "", token: "", useGlobalBlocks: row.use_global_blocks === 1, via });
+      continue;
+    }
     if (via === "webhook") {
       if (!settings.webhookUrl) continue;
       out.push({ userId: row.user_id, settings, chatId: "", token: "", useGlobalBlocks: row.use_global_blocks === 1, via });
@@ -443,6 +557,12 @@ async function postWebhook(settings: PushSettings, text: string): Promise<void> 
 }
 async function sendToUser(user: ActiveUser, text: string): Promise<void> {
   try {
+    if (user.via === "app") {
+      // app 通道不对外发：投递成功 = 该用户此刻在线，调用方 markSent 之后会统一
+      // broadcastPersonalPush。这里只清失败计数，不把「没有外发通道」当成发送失败。
+      run("UPDATE user_push_configs SET consecutive_fails = 0, last_error = NULL WHERE user_id = ?", user.userId);
+      return;
+    }
     if (user.via === "webhook") {
       await postWebhook(user.settings, text);
     } else {
@@ -461,8 +581,25 @@ async function sendToUser(user: ActiveUser, text: string): Promise<void> {
       disable ? 1 : 0,
       user.userId,
     );
-    if (disable) console.warn(`[user-push] 用户 ${user.userId} 连续 ${fails} 次发送失败，已自动停用个人推送`);
+    if (disable) {
+      invalidatePersonalPushUserCache();
+      console.warn(`[user-push] 用户 ${user.userId} 连续 ${fails} 次发送失败，已自动停用个人推送`);
+    }
     throw err;
+  }
+}
+
+/**
+ * 个人推送投递成功之后的 App 广播。
+ *
+ * 调用点都在 `markSent` 之后：广播失败只打日志，绝不能把已经发出去的个人推送
+ * 标成失败（`broadcastPersonalPush` 自己也吞异常，这里是第二道保险）。
+ */
+function broadcastPersonalPushSafely(userId: number, item: FreshItem): void {
+  try {
+    broadcastPersonalPush(userId, toPushItemPayload(item));
+  } catch (err) {
+    console.warn("[user-push] App 长连接广播失败:", err instanceof Error ? err.message : err);
   }
 }
 
@@ -513,11 +650,13 @@ async function dispatchForUser(user: ActiveUser, sourceId: string, fresh: FreshI
   const subKeywords = loadUserSubscriptions(user.userId);
   const hasRoutes = s.routes?.some((r) => r.enabled);
   const hidden = new Set(all<{ item_id: number }>("SELECT item_id FROM user_item_states WHERE user_id = ? AND hidden = 1", user.userId).map((r) => r.item_id));
+  // 事件级快照：本事件里 N 条候选共用这一份 AI 设置，不再每条候选读一次库
+  const aiSettings = getAiSettings();
 
   const candidates = fresh
     .filter((it) => !hidden.has(it.id))
     .filter((it) => !isBlocked({ ...it, sourceId }, rules))
-    .filter((it) => passesPushFilters({ ...it, sourceId }, s));
+    .filter((it) => passesPushFilters({ ...it, sourceId }, s, aiSettings));
   if (!candidates.length) return 0;
 
   const deduper = s.dedupeByTitle ? new TitleDeduper(candidates, recentUserSeeds(user.userId, true)) : null;
@@ -531,14 +670,14 @@ async function dispatchForUser(user: ActiveUser, sourceId: string, fresh: FreshI
     const subHits = matchUserSubscriptions(it, subKeywords);
     const route = hasRoutes ? matchPushRoute(it, s.routes) : null;
     if (hasRoutes && !route) continue;
-    const d = decide(it, s, subHits, route);
+    const d = decide(it, s, subHits, route, aiSettings);
     if (d.push && !quiet) {
       instant.push({ it, reason: d.reason, subHits, route });
       deduper?.markSeen(it);
       continue;
     }
     if (quiet && s.quietAction === "drop") continue;
-    if (s.batchIntervalMin > 0 && canEnterBatch(it, s, d)) {
+    if (s.batchIntervalMin > 0 && canEnterBatch(it, s, d, aiSettings)) {
       batched.push({ it, reason: d.reason || (route ? `[${route.name}] ` : "") + "达到攒批高分", subHits, route });
       deduper?.markSeen(it);
     }
@@ -571,9 +710,13 @@ async function dispatchForUser(user: ActiveUser, sourceId: string, fresh: FreshI
       await sendToUser(user, text);
       markSent(user.userId, [it.id]);
       logUserPush(user.userId, "instant", [it.id], text, true, null, reason);
+      broadcastPersonalPushSafely(user.userId, it);
       sent += 1;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
+      if (isPermanentTelegramError(err)) {
+        run("UPDATE user_push_deliveries SET status = 'failed' WHERE user_id = ? AND item_id = ?", user.userId, it.id);
+      }
       logUserPush(user.userId, "instant", [it.id], text, false, msg, reason);
       break;
     }
@@ -696,6 +839,8 @@ async function deliverClaimedUserBatch(
   ).map((r) => r.item_id));
 
   const rules = loadUserBlockRules(user.userId, user.useGlobalBlocks);
+  // 事件级快照：整批待发条目共用，避免每条各读一次 AI 设置
+  const aiSettings = getAiSettings();
   const subKeywords = loadUserSubscriptions(user.userId);
   const hasRoutes = s.routes?.some((r) => r.enabled);
 
@@ -731,7 +876,7 @@ async function deliverClaimedUserBatch(
       summary: r.summary,
       canonicalId: r.canonical_id,
     };
-    if (!passesPushFilters({ ...item, sourceId: r.source_id }, s)) continue;
+    if (!passesPushFilters({ ...item, sourceId: r.source_id }, s, aiSettings)) continue;
     const subHits = matchUserSubscriptions(item, subKeywords);
     const route = hasRoutes ? matchPushRoute(item, s.routes) : null;
     if (hasRoutes && !route) continue;
@@ -744,31 +889,53 @@ async function deliverClaimedUserBatch(
   if (!picked.length) return 0;
 
   const header = picked[0]!.route?.header ?? s.customHeader ?? "📦 资源雷达 · 攒批汇总";
-  const lines: string[] = [`${header}（${picked.length} 条）`];
-  picked.forEach((p, i) => {
-    lines.push("");
-    lines.push(...itemBlock(p.row.source_id, p.item, s, i + 1, p.subHits));
-  });
-  const text = lines.join("\n");
+  const batchTitle = `${header}（${picked.length} 条）`;
+  const rendered: BatchSegmentItem[] = picked.map((p, i) => ({
+    id: p.deliveryId,
+    text: itemBlock(p.row.source_id, p.item, s, i + 1, p.subHits).join("\n"),
+  }));
+  // 与全站 push.ts 共用切段逻辑：仅一段时与旧文本逐字节一致；超 4000 字按条目边界拆段，避免撞 Telegram 400
+  const segments = splitBatchIntoSegments(batchTitle, rendered, MAX_MESSAGE_CHARS);
+  const pickedByDeliveryId = new Map(picked.map((p) => [p.deliveryId, p]));
 
-  try {
-    await sendToUser(user, text);
-    // 成功：markSent 顺带更新 last_pushed_at；认领记录由 flushOneUser 的 finally 统一释放
-    markSent(user.userId, picked.map((p) => p.item.id));
-    logUserPush(user.userId, "batch", picked.map((p) => p.item.id), text, true, null, null);
-    run("UPDATE user_push_configs SET last_flush_at = ? WHERE user_id = ?", new Date().toISOString(), user.userId);
-    console.log(`[user-push] 用户 ${user.userId} 攒批推送 ${picked.length} 条`);
-    return picked.length;
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    logUserPush(user.userId, "batch", picked.map((p) => p.item.id), text, false, msg, null);
-    // 4xx（bot 被踢 / chat_id 错 / 文本超限）退多少轮都一样，直接 failed；
-    // 网络与 5xx 退回 queued，下一轮继续试（沿用这里「失败就留着」的语义）。
-    const permanent = isPermanentTelegramError(err);
-    settleDeliveries(picked.map((p) => p.deliveryId), permanent ? "failed" : "queued");
-    if (permanent) console.warn(`[user-push] 用户 ${user.userId} 命中永久失败（4xx，不再重试）: ${msg}`);
-    return 0;
+  let sentCount = 0;
+  let failedSegment = false;
+  for (let i = 0; i < segments.length; i += 1) {
+    const segment = segments[i]!;
+    const segPicked = segment.itemIds.map((id) => pickedByDeliveryId.get(id)!);
+    const segItemIds = segPicked.map((p) => p.item.id);
+    const segDeliveryIds = segPicked.map((p) => p.deliveryId);
+    try {
+      await sendToUser(user, segment.text);
+      markSent(user.userId, segItemIds);
+      logUserPush(user.userId, "batch", segItemIds, segment.text, true, null, null);
+      for (const p of segPicked) broadcastPersonalPushSafely(user.userId, p.item);
+      sentCount += segPicked.length;
+    } catch (err) {
+      failedSegment = true;
+      const msg = err instanceof Error ? err.message : String(err);
+      logUserPush(user.userId, "batch", segItemIds, segment.text, false, msg, null);
+      const permanent = isPermanentTelegramError(err);
+      const settleAs = permanent ? "failed" : "queued";
+      settleDeliveries(segDeliveryIds, settleAs);
+      // 后续段不再尝试：sendToUser 每次失败都会给 consecutive_fails 加 1，一轮只能计一次失败；
+      // 未发送的段留在 sending 会等满认领租期，这里显式收敛回 queued（永久失败则 failed）。
+      const restDeliveryIds = segments
+        .slice(i + 1)
+        .flatMap((seg) => seg.itemIds.map((id) => pickedByDeliveryId.get(id)!.deliveryId));
+      settleDeliveries(restDeliveryIds, settleAs);
+      if (permanent) console.warn(`[user-push] 用户 ${user.userId} 命中永久失败（4xx，不再重试）: ${msg}`);
+      break;
+    }
   }
+  if (sentCount > 0) {
+    // 有失败段时不更新 last_flush_at：失败段下一轮立刻重试，而不是再等一个 batchIntervalMin
+    if (!failedSegment) {
+      run("UPDATE user_push_configs SET last_flush_at = ? WHERE user_id = ?", new Date().toISOString(), user.userId);
+    }
+    console.log(`[user-push] 用户 ${user.userId} 攒批推送 ${sentCount} 条${segments.length > 1 ? `（分 ${segments.length} 段）` : ""}`);
+  }
+  return sentCount;
 }
 
 /* ------------------------------------------------------------------ *
@@ -822,22 +989,26 @@ export type DailyDigestRow = {
 };
 
 /**
- * 个人日报选条：候选集先按个人偏好重排，再走原有的隐藏 / 屏蔽 / 推送过滤，
- * 最后按原有上限截取。没有偏好时 reorderByPreference 原样返回，结果与改动前逐条一致；
- * 重排不增删条目，block 与隐藏条目仍然在过滤阶段被丢弃。
+ * 个人日报选条：先走原有的隐藏 / 屏蔽 / 推送过滤得到真正合规的候选集，
+ * 再对合规候选按个人偏好与贪心多样性重排并按上限截取。
+ * 必须「先过滤、后重排」：否则已关闭/被屏蔽/不合规条目会在贪心多样性打散阶段提前耗尽
+ * 同分类/同来源配额并误触发 3 类打散阈值，污染真正可见条目的排序。
  */
 export function selectDailyDigestItems(
   user: Pick<ActiveUser, "userId" | "settings" | "useGlobalBlocks">,
   rows: readonly DailyDigestRow[],
   budget: number,
 ): { row: DailyDigestRow; item: FreshItem; subHits: string[] }[] {
+  const limit = Math.min(12, budget);
+  if (limit <= 0) return [];
   const s = user.settings;
-  const ordered = reorderByPreference(rows, buildCategoryMultipliers(user.userId), (row) => row);
   const rules = loadUserBlockRules(user.userId, user.useGlobalBlocks);
   const subKeywords = loadUserSubscriptions(user.userId);
   const hidden = new Set(all<{ item_id: number }>("SELECT item_id FROM user_item_states WHERE user_id = ? AND hidden = 1", user.userId).map((r) => r.item_id));
-  const items: { row: DailyDigestRow; item: FreshItem; subHits: string[] }[] = [];
-  for (const r of ordered) {
+  // 事件级快照：一次日报选条目只读一次 AI 设置
+  const aiSettings = getAiSettings();
+  const eligible: { row: DailyDigestRow; item: FreshItem; subHits: string[] }[] = [];
+  for (const r of rows) {
     if (hidden.has(r.id)) continue;
     if (isBlocked(r, rules)) continue;
     let codes: string[] = [];
@@ -865,11 +1036,12 @@ export function selectDailyDigestItems(
       summary: r.summary,
       canonicalId: r.canonical_id,
     };
-    if (!passesPushFilters({ ...item, sourceId: r.source_id }, s)) continue;
-    items.push({ row: r, item, subHits: matchUserSubscriptions(item, subKeywords) });
-    if (items.length >= Math.min(12, budget)) break;
+    if (!passesPushFilters({ ...item, sourceId: r.source_id }, s, aiSettings)) continue;
+    eligible.push({ row: r, item, subHits: matchUserSubscriptions(item, subKeywords) });
   }
-  return items;
+  if (!eligible.length) return [];
+  const profile = buildPreferenceProfile(user.userId, Date.now(), config.siteMode === "selfhost");
+  return reorderByPreference(eligible, profile, (entry) => entry.row).slice(0, limit);
 }
 
 async function sendDailyDigest(user: ActiveUser): Promise<number> {
@@ -1070,6 +1242,8 @@ export function previewUserPush(userId: number, limit = 6): {
   let matched = 0;
   const hasRoutes = s.routes?.some((r) => r.enabled);
   const hidden = new Set(all<{ item_id: number }>("SELECT item_id FROM user_item_states WHERE user_id = ? AND hidden = 1", userId).map((r) => r.item_id));
+  // 事件级快照：试算预览扫一整批条目，AI 设置只读一次
+  const aiSettings = getAiSettings();
   const deduper = s.dedupeByTitle
     ? new TitleDeduper(
         rows.map((r) => ({ title: r.title, canonicalId: r.canonical_id ?? null })),
@@ -1108,7 +1282,7 @@ export function previewUserPush(userId: number, limit = 6): {
       summary: r.summary,
       canonicalId: r.canonical_id,
     };
-    const reason = checkPushFilter({ ...item, sourceId: r.source_id }, s);
+    const reason = checkPushFilter({ ...item, sourceId: r.source_id }, s, aiSettings);
     if (reason) {
       rejectedBy[reason] = (rejectedBy[reason] ?? 0) + 1;
       continue;
@@ -1121,8 +1295,8 @@ export function previewUserPush(userId: number, limit = 6): {
     const subHits = matchUserSubscriptions(item, subKeywords);
     const route = hasRoutes ? matchPushRoute(item, s.routes) : null;
     if (hasRoutes && !route) { rejectedBy.route = (rejectedBy.route ?? 0) + 1; continue; }
-    const d = decide(item, s, subHits, route);
-    const batchable = s.batchIntervalMin > 0 && canEnterBatch(item, s, d);
+    const d = decide(item, s, subHits, route, aiSettings);
+    const batchable = s.batchIntervalMin > 0 && canEnterBatch(item, s, d, aiSettings);
     if (!d.push && !batchable) {
       rejectedBy.lowScore = (rejectedBy.lowScore ?? 0) + 1;
       continue;
@@ -1160,6 +1334,11 @@ export { detectTelegramChatIds };
 /** 给某个用户发一条任意文本（测试消息用），凭据缺失时抛错 */
 export async function sendTelegramToUser(userId: number, text: string): Promise<void> {
   const settings = getUserPushConfig(userId).settings;
+  if (settings.deliverVia === "app") {
+    // app 通道没有可外发的端点：没有连接就发不出去，有连接也该走投递后的广播，
+    // 所以这里直接给出准确提示，而不是误报「请先保存 Bot Token 与 Chat ID」。
+    throw new Error("App 通道由客户端长连接接收，无需发送测试消息");
+  }
   if (settings.deliverVia === "webhook") {
     if (!settings.webhookUrl) throw new Error("请先保存 webhook 地址");
     await postWebhook(settings, text);

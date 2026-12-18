@@ -5,6 +5,7 @@ import { demoteEditorialGoods, demoteOfflineCategory, enforceFreebieEvidence, FR
 import { calibrateScoreByObtain } from "./alias.ts";
 import type { RawItem } from "../collectors/types.ts";
 import { get, run } from "../db.ts";
+import { invalidateAiStatsCache } from "../ai-admin.ts";
 import { finishAiJob, recordAiBatch, startAiJob } from "./ai-telemetry.ts";
 import { getSourceHints, applyManualClassification } from "../source-settings.ts";
 import { categoryForSource } from "../../shared/source-classification.ts";
@@ -121,6 +122,7 @@ function applyVerdictToItem(itemId: number, verdict: AiVerdict): AppliedVerdict 
     const effectiveObtain = nextObtain ?? cur?.obtain ?? null;
     const autoKind = resolveKind(verdict.kind, verdict.keep, {
       title: cur?.title ?? "",
+      url: cur?.url ?? null,
       summary: cur?.summary ?? "",
       sourceId: cur?.source_id,
       category: rawCategory,
@@ -242,6 +244,8 @@ codes: parseCodes(cur.codes),
       new Date().toISOString(),
       itemId,
     );
+    // 判定写库后失效 live 统计缓存：否则面板重统计会滞后最多一个 TTL（2.5s）
+    invalidateAiStatsCache();
     return {
       aiKeep: effectiveKeep,
       kind: effectiveKind,
@@ -326,6 +330,7 @@ export async function reviewFreshNow(items: AiQueueJob[]): Promise<Map<number, A
         dropped += 1;
       }
     }
+    finishAiJob(jobId);
     if (keptIds.length) {
       try {
         await dedupeKeptItemsWithAi(keptIds);
@@ -333,7 +338,6 @@ export async function reviewFreshNow(items: AiQueueJob[]): Promise<Map<number, A
         console.log("[ai-queue] 语义去重失败:", err instanceof Error ? err.message : String(err));
       }
     }
-    finishAiJob(jobId);
   } catch (err) {
     finishAiJob(jobId, { error: err instanceof Error ? err.message : String(err) });
   }

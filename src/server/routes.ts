@@ -1,4 +1,5 @@
 import type { Context, Hono } from "hono";
+import type { UpgradeWebSocket } from "hono/ws";
 import { streamSSE } from "hono/streaming";
 import { catalogWithStatus, deleteProvider, exportAllProviders, exportProvider, importProviders, installCatalogEntry, listProviderRows, saveProvider, searchExternal, testProvider } from "./external/index.ts";
 import {
@@ -14,10 +15,10 @@ import {
 } from "./db.ts";
 import { randomToken } from "./crypto.ts";
 import { registerSecurity, registerPublicCache, limitUserAction, adminHostAllowed } from "./security.ts";
-import { hashPassword, validateLocalUsername, validatePassword } from "./password.ts";
+import { generateInitialPassword, hashPassword, validateLocalUsername, validatePassword } from "./password.ts";
 import { reconcileSourceCategory, getSourceHints, getManualClassification } from "./source-settings.ts";
 import { getClassificationSettings, readClassificationAudit, saveClassificationSettings } from "./classification-settings.ts";
-import { buildCategoryMultipliers, reorderByPreference, SELFHOST_USER_ID } from "./personalize.ts";
+import { buildPreferenceProfile, reorderByPreference, SELFHOST_USER_ID } from "./personalize.ts";
 import { getChannels, getChannelsSnapshot, resetChannels, saveChannels } from "./channels.ts";
 import { DEFAULT_CHANNELS } from "../shared/channels.ts";
 import { contentSignals } from "./enrich/evidence.ts";
@@ -28,6 +29,7 @@ import { TitleDeduper } from "./enrich/dedup.ts";
 import { aiEnabled, config, pushEnabled } from "./config.ts";
 import { getCookieSettings, toPublicCookieStatus, updateCookieSettings, type CookieSiteKey } from "./cookie-store.ts";
 import { identityOf, loadUserStates, registerAuthRoutes, resolveIdentity, userByRssToken } from "./auth.ts";
+import { PUSH_WS_PATH, broadcastNoticeToUser, registerPushWebSocket } from "./push-ws.ts";
 import {
   createInviteCodes,
   deleteInviteCode,
@@ -52,7 +54,10 @@ import {
   flushUserBatches,
   getUserPushConfig,
   previewUserPush,
-  saveUserPushConfig,
+  CHANNEL_LOCKED_CODE,
+  ChannelLockedError,
+  ruleSetOf,
+  saveUserPushConfigWithReceipt,
   userPushLogs,
   userPushStats,
   loadUserBlockRules,
@@ -71,6 +76,7 @@ import {
   ingestItems,
   markSourceFailure,
   runSource,
+  type RunDrops,
 } from "./collectors/index.ts";
 import type { RawItem } from "./collectors/types.ts";
 import { formatDigestText, lastDigests, runDaily, runWeekly } from "./digest.ts";
@@ -212,7 +218,8 @@ export type ItemRow = {
   liked?: number;
   ai: string | null;
   read_at?: string | null;
-  /** 自建模式的行为时间戳（v42）：个性化按「命中哪一档」取对应时间做衰减 */
+  opened_at?: string | null;
+  /** 自建模式的行为时间戳（v42/v54）：个性化按「命中哪一档」取对应时间做衰减 */
   starred_at?: string | null;
   liked_at?: string | null;
   ignored_at?: string | null;
@@ -227,7 +234,7 @@ export type ItemRow = {
 // List payloads never select full snapshots. The drawer fetches content on demand.
 // liked 也必须在列表里：自建模式的点赞状态就存在 items 上，没有 applyUserStates 覆盖层，
 // 少了这一列前端永远显示「未赞」，从列表点一次也取消不掉。
-const LIST_COLUMNS = "id, source_id, external_id, url, url_key, title_key, title, SUBSTR(summary, 1, 1200) AS summary, author, category, image_url, kind, ai_quality, tags, codes, price, is_free, obtain, score, expires_at, published_at, status, starred, liked, ai, read_at, pushed_at, first_seen_at, last_seen_at, canonical_id";
+const LIST_COLUMNS = "id, source_id, external_id, url, url_key, title_key, title, SUBSTR(summary, 1, 1200) AS summary, author, category, image_url, kind, ai_quality, tags, codes, price, is_free, obtain, score, expires_at, published_at, status, starred, liked, ai, read_at, opened_at, pushed_at, first_seen_at, last_seen_at, canonical_id";
 /**
  * `/api/items` 的**列表投影**：和 LIST_COLUMNS 逐列相同，只有摘要截 200 而不是 1200。
  *
@@ -401,21 +408,33 @@ async function jsonObject<T extends object = Record<string, unknown>>(c: Context
  */
 function itemStateFlags(row: ItemRow, viewer: Viewer) {
   if (viewer.hideGlobalState) {
-    return { starred: false, liked: false, read: false, starred_at: null, liked_at: null, ignored_at: null, read_at: null };
+    return {
+      starred: false,
+      liked: false,
+      read: false,
+      opened: false,
+      starred_at: null,
+      liked_at: null,
+      ignored_at: null,
+      read_at: null,
+      opened_at: null,
+    };
   }
   return {
     starred: row.starred === 1,
     liked: row.liked === 1,
     read: Boolean(row.read_at),
+    opened: Boolean(row.opened_at),
     starred_at: row.starred_at ?? null,
     liked_at: row.liked_at ?? null,
     ignored_at: row.ignored_at ?? null,
     read_at: row.read_at ?? null,
+    opened_at: row.opened_at ?? null,
   };
 }
 
 /** 个人状态写入口的请求体：/api/items/:id、/api/self/items/:id、/api/me/items/:id 共用同一口径。 */
-type ItemStateBody = { starred?: boolean; liked?: boolean; status?: string; read?: boolean };
+type ItemStateBody = { starred?: boolean; liked?: boolean; status?: string; read?: boolean; opened?: boolean };
 
 /**
  * /api/self/* 的写集合：**只有纯个人列**。
@@ -426,7 +445,7 @@ type ItemStateBody = { starred?: boolean; liked?: boolean; status?: string; read
  * 所以它不是「可直接执行的列」：/api/self 的 status 走 writePersonalVisibility 的受限转移，
  * 个人列写入前也必须先剔除 status（pickPersonalColumns），否则共用片段会绕过受限校验。
  */
-const SELF_WRITABLE_KEYS = ["starred", "liked", "read"] as const;
+const SELF_WRITABLE_KEYS = ["starred", "liked", "read", "opened"] as const;
 
 /** 请求体里出现了 status（哪怕值非法）——用于给 /api/self 一个能看懂的 400，而不是静默丢弃。 */
 function hasStatusField(body: ItemStateBody): boolean {
@@ -448,7 +467,12 @@ function hasStatusField(body: ItemStateBody): boolean {
 function pickPersonalColumns(body: ItemStateBody): ItemStateBody {
   const picked: ItemStateBody = {};
   for (const key of SELF_WRITABLE_KEYS) {
-    if (typeof body[key] === "boolean") picked[key] = body[key];
+    if (key === "opened") {
+      // opened 只支持 true（单向记录首次打开时间）；传 false 与 /api/items、/api/me 同口径返回 400
+      if (body.opened === true) picked.opened = true;
+    } else if (typeof body[key] === "boolean") {
+      picked[key] = body[key];
+    }
   }
   return picked;
 }
@@ -553,6 +577,11 @@ function itemsStateAssignments(body: ItemStateBody, now: string): { sets: string
   if (typeof body.read === "boolean") {
     sets.push("read_at = ?");
     params.push(body.read ? now : null);
+  }
+  if (body.opened === true) {
+    // 点开原文：首次记录 opened_at，重复点击不覆盖；与手动标已读 (read_at) 彻底拆开
+    sets.push("opened_at = COALESCE(opened_at, ?)");
+    params.push(now);
   }
   return { sets, params };
 }
@@ -666,9 +695,9 @@ function shape(row: ItemRow, keywords: string[] = [], blockedBy: string | null =
  * items 表里的 starred / read_at 是自建站的全局状态，公开站不能拿来给用户看，
  * 否则 A 的收藏会显示成 B 的收藏。
  */
-function applyUserStates<T extends { id: number; starred: boolean; liked: boolean; read: boolean }>(list: T[], userId: number | null): T[] {
+function applyUserStates<T extends { id: number; starred: boolean; liked: boolean; read: boolean; opened?: boolean }>(list: T[], userId: number | null): T[] {
   if (!list.length) return list;
-  if (!userId) return isPublicSite ? list.map((item) => ({ ...item, starred: false, liked: false, read: false })) : list;
+  if (!userId) return isPublicSite ? list.map((item) => ({ ...item, starred: false, liked: false, read: false, opened: false })) : list;
   const states = loadUserStates(
     userId,
     list.map((x) => x.id),
@@ -678,6 +707,7 @@ function applyUserStates<T extends { id: number; starred: boolean; liked: boolea
     it.starred = s?.starred ?? false;
     it.read = s?.read ?? false;
     it.liked = s?.liked ?? false;
+    it.opened = s?.opened ?? false;
     if (s?.hidden) Object.assign(it, { status: "ignored" });
   }
   return list;
@@ -1516,20 +1546,48 @@ let warnedAdminLocked = false;
  * 登录用户 20 次/分钟，访客 8 次/分钟（访客只能按 IP 归并，反代下可能共用，宁可紧一点）。
  */
 const externalQuota = new Map<string, number[]>();
-function takeExternalQuota(key: string, limit: number, windowMs = 60_000): number {
+/** 测试用：暴露配额表本身，验证 2000 硬上限下的 fail-closed 与过期清理 */
+export const externalQuotaForTests = externalQuota;
+let lastExternalQuotaSweepAt = 0;
+let externalQuotaSweepCount = 0;
+/** 测试用：清空配额表并复位清理节流状态 */
+export function resetExternalQuotaForTests(): void {
+  externalQuota.clear();
+  lastExternalQuotaSweepAt = 0;
+  externalQuotaSweepCount = 0;
+}
+/** 测试用：过期清理全扫次数，用于验证不是每请求固定 O(2000) */
+export function externalQuotaSweepsForTests(): number {
+  return externalQuotaSweepCount;
+}
+export function takeExternalQuota(key: string, limit: number, windowMs = 60_000): number {
   const now = Date.now();
+  const isNewKey = !externalQuota.has(key);
   const hits = (externalQuota.get(key) ?? []).filter((t) => now - t < windowMs);
   if (hits.length >= limit) {
     externalQuota.set(key, hits);
     return Math.max(1, Math.ceil((windowMs - (now - (hits[0] ?? now))) / 1000));
   }
+  // 满表 + 新 key：先按窗口节流全扫过期条目（size 不会再超过 2000，不能等 size>2000）。
+  // 清完仍满则 fail closed：绝不淘汰别的活跃 key，否则伪造 x-forwarded-for 的 churn
+  // 会把活跃登录用户/访客的计数洗掉，配额被无限重置。
+  if (isNewKey && externalQuota.size >= 2000) {
+    if (now - lastExternalQuotaSweepAt >= windowMs) {
+      lastExternalQuotaSweepAt = now;
+      externalQuotaSweepCount += 1;
+      for (const [k, ts] of externalQuota) {
+        if (!ts.some((t) => now - t < windowMs)) externalQuota.delete(k);
+      }
+    }
+    if (externalQuota.size >= 2000) return Math.ceil(windowMs / 1000);
+  }
+  // 已存在的 key（含 hits 全部过期）：原地更新，不增长 size，也不触发满表拒绝。
   hits.push(now);
   externalQuota.set(key, hits);
-  if (externalQuota.size > 2000) externalQuota.clear();
   return 0;
 }
 
-export function registerApi(app: Hono) {
+export function registerApi(app: Hono, options: { upgradeWebSocket?: UpgradeWebSocket } = {}) {
   registerSecurity(app);
   /**
    * 鉴权分层（顺序即优先级）：
@@ -1551,6 +1609,8 @@ export function registerApi(app: Hono) {
     // freebie-radar-plus：本机定时任务的取审 / 写回接口自带 PLUS_REVIEW_TOKEN 校验
     if (path.startsWith("/api/plus/review/")) return next();
     if (path.startsWith("/api/auth/") || path === "/api/site/bootstrap") return next();
+    // App 长连接自己校验会话：走到这里会被下面的管理区闸门挡掉（那条只给管理凭据）。
+    if (path === PUSH_WS_PATH) return next();
 
     // 登录墙：未登录访客连读接口都拿不到（管理员用 ADMIN_TOKEN 时不受影响）
     const wall = loginWallReject(c, identity);
@@ -1662,7 +1722,7 @@ export function registerApi(app: Hono) {
     // 曝光源跟着站点形态走：自建站跑全局日报、从不写 user_push_logs，
     // 即使开了登录也必须从 digests 取曝光，否则「开关亮着、顺序不动」。
     const personal = q.personal === "1" && effectiveSort === "score" && personalKey !== null
-      ? buildCategoryMultipliers(personalKey, Date.now(), id.siteMode === "selfhost")
+      ? buildPreferenceProfile(personalKey, Date.now(), id.siteMode === "selfhost")
       : null;
     // 公开站未登录访客：个人收藏/已关闭在 localStorage，前端带 ids 列表来查
     if (scope.publicMode && !scope.userId && q.ids) {
@@ -2033,8 +2093,8 @@ const fetchLimit = Math.min(Math.max(offset + limit * 3, 240), 600);
       // 而人工关闭的条目会丢掉 provenance —— 两种都是静默错数据。
       const cleared = run(
         `UPDATE items
-            SET starred = 0, liked = 0, read_at = NULL, starred_at = NULL, liked_at = NULL, ignored_at = NULL
-          WHERE starred != 0 OR liked != 0 OR read_at IS NOT NULL
+            SET starred = 0, liked = 0, read_at = NULL, opened_at = NULL, starred_at = NULL, liked_at = NULL, ignored_at = NULL
+          WHERE starred != 0 OR liked != 0 OR read_at IS NOT NULL OR opened_at IS NOT NULL
              OR starred_at IS NOT NULL OR liked_at IS NOT NULL OR ignored_at IS NOT NULL`,
       );
       return { cleared: Number(cleared.changes ?? 0), restoredIgnored: restored };
@@ -2068,7 +2128,7 @@ const fetchLimit = Math.min(Math.max(offset + limit * 3, 240), 600);
     }
     // items 上的这几列是自建站的「全局个人状态」，而公开站把同一个接口当作管理写入口（管理员改条目标题/状态）。
     // 公开站只有管理员能走到这里，但不能让管理操作顺手改掉站长的个人喜好：只放行 status / read。
-    if (isPublicSite && (typeof body.starred === "boolean" || typeof body.liked === "boolean")) {
+    if (isPublicSite && (typeof body.starred === "boolean" || typeof body.liked === "boolean" || body.opened === true)) {
       return c.json({ error: "公开站的收藏与点赞请用 /api/me/items/:id" }, 400);
     }
     // 写入片段与 /api/self/items/:id 共用同一份（见 itemsStateAssignments）：两条路径的状态永远同步。
@@ -2589,9 +2649,28 @@ const fetchLimit = Math.min(Math.max(offset + limit * 3, 240), 600);
   );
 
 
+  /**
+   * runs.drops 是 JSON 文本（见 collectors/index.ts 的 RunDrops）。读侧就地解析成对象，
+   * 看板与 CI 不必再 JSON.parse 一遍。老库这一列是 NULL、或被人手工改坏时回落 null ——
+   * 一条观测字段不该让列表接口 500。
+   */
+  const parseDrops = (raw: unknown): RunDrops | null => {
+    if (typeof raw !== "string" || raw.length === 0) return null;
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as RunDrops) : null;
+    } catch {
+      return null;
+    }
+  };
+
   app.get("/api/runs", (c) => {
     const limit = Math.min(Math.max(Number(c.req.query("limit") ?? 50), 1), 200);
-    return c.json({ runs: all("SELECT * FROM runs ORDER BY id DESC LIMIT ?", limit) });
+    const runs = all<Record<string, unknown>>("SELECT * FROM runs ORDER BY id DESC LIMIT ?", limit).map((row) => ({
+      ...row,
+      drops: parseDrops(row.drops),
+    }));
+    return c.json({ runs });
   });
 
   // ---- 订阅 ----
@@ -2841,7 +2920,7 @@ const fetchLimit = Math.min(Math.max(offset + limit * 3, 240), 600);
   });
 
   app.get("/api/ai/live", (c) => {
-    return c.json({ stats: aiStats() });
+    return c.json({ stats: aiStats({ live: true }) });
   });
   app.patch("/api/ai", async (c) => {
     const body = (await c.req.json().catch(() => null)) as (Partial<AiSettings> & { reviewBeforePush?: boolean }) | null;
@@ -2879,7 +2958,9 @@ const fetchLimit = Math.min(Math.max(offset + limit * 3, 240), 600);
     const limit = Math.min(Math.max(Number(body.limit ?? 200), 1), 2000);
     const mode: BackfillMode =
       body.mode === "recent" || body.mode === "rejected" ? body.mode : "pending";
-    return c.json(await backfillAi(limit, mode));
+    const result = await backfillAi(limit, mode);
+    if (result.alreadyRunning) return c.json(result, 409);
+    return c.json(result);
   });
 
   app.post("/api/ai/reclassify", async (c) => {
@@ -3260,11 +3341,21 @@ const fetchLimit = Math.min(Math.max(offset + limit * 3, 240), 600);
   function upsertUserState(
     userId: number,
     itemId: number,
-    patch: { hidden?: boolean; starred?: boolean; liked?: boolean; read?: boolean },
+    patch: { hidden?: boolean; starred?: boolean; liked?: boolean; read?: boolean; opened?: boolean },
   ): void {
     const now = new Date().toISOString();
-    const cur = get<{ hidden: number; starred: number; liked: number; read_at: string | null }>(
-      "SELECT hidden, starred, liked, read_at FROM user_item_states WHERE user_id = ? AND item_id = ?",
+    const cur = get<{
+      hidden: number;
+      starred: number;
+      liked: number;
+      read_at: string | null;
+      opened_at: string | null;
+      starred_at: string | null;
+      liked_at: string | null;
+      hidden_at: string | null;
+      updated_at: string;
+    }>(
+      "SELECT hidden, starred, liked, read_at, opened_at, starred_at, liked_at, hidden_at, updated_at FROM user_item_states WHERE user_id = ? AND item_id = ?",
       userId,
       itemId,
     );
@@ -3272,15 +3363,46 @@ const fetchLimit = Math.min(Math.max(offset + limit * 3, 240), 600);
     const starred = patch.starred ?? (cur?.starred === 1);
     const liked = patch.liked !== undefined ? patch.liked : cur?.liked === 1;
     const readAt = patch.read === undefined ? (cur?.read_at ?? null) : patch.read ? now : null;
+    // opened_at 仅在首次打开原文时记录，重复点击不覆盖；与手动标已读 (read_at) 完全解耦
+    const openedAt = patch.opened === true ? (cur?.opened_at ?? now) : (cur?.opened_at ?? null);
+    // 分字段行为时间戳：标已读不会刷新收藏/点赞/关闭的衰减时间；
+    // v54 升级前老行 *_at 为 NULL 时继承原 updated_at，防止首次标已读把历史收藏时间刷成「刚刚」
+    const starredAt =
+      patch.starred === undefined
+        ? (cur?.starred === 1 ? (cur.starred_at ?? cur.updated_at) : (cur?.starred_at ?? null))
+        : patch.starred
+          ? (cur?.starred === 1 ? (cur.starred_at ?? cur.updated_at) : now)
+          : null;
+    const likedAt =
+      patch.liked === undefined
+        ? (cur?.liked === 1 ? (cur.liked_at ?? cur.updated_at) : (cur?.liked_at ?? null))
+        : patch.liked
+          ? (cur?.liked === 1 ? (cur.liked_at ?? cur.updated_at) : now)
+          : null;
+    const hiddenAt =
+      patch.hidden === undefined
+        ? (cur?.hidden === 1 ? (cur.hidden_at ?? cur.updated_at) : (cur?.hidden_at ?? null))
+        : patch.hidden
+          ? (cur?.hidden === 1 ? (cur.hidden_at ?? cur.updated_at) : now)
+          : null;
     run(
-      "INSERT INTO user_item_states (user_id, item_id, hidden, starred, liked, read_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) " +
-        "ON CONFLICT(user_id, item_id) DO UPDATE SET hidden = excluded.hidden, starred = excluded.starred, liked = excluded.liked, read_at = excluded.read_at, updated_at = excluded.updated_at",
+      "INSERT INTO user_item_states (user_id, item_id, hidden, starred, liked, read_at, opened_at, starred_at, liked_at, hidden_at, updated_at) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+        "ON CONFLICT(user_id, item_id) DO UPDATE SET " +
+        "hidden = excluded.hidden, starred = excluded.starred, liked = excluded.liked, " +
+        "read_at = excluded.read_at, opened_at = excluded.opened_at, " +
+        "starred_at = excluded.starred_at, liked_at = excluded.liked_at, hidden_at = excluded.hidden_at, " +
+        "updated_at = excluded.updated_at",
       userId,
       itemId,
       hidden ? 1 : 0,
       starred ? 1 : 0,
       liked ? 1 : 0,
       readAt,
+      openedAt,
+      starredAt,
+      likedAt,
+      hiddenAt,
       now,
     );
   }
@@ -3293,19 +3415,20 @@ const fetchLimit = Math.min(Math.max(offset + limit * 3, 240), 600);
     // 以前是「先写后查」：不存在的 id 直接抛 FK 违例，未捕获就是 500，
     // 调用方既不知道是「条目没了」还是「服务端炸了」。现在先查后写，稳定返回 404。
     if (!get("SELECT id FROM items WHERE id = ?", itemId)) return c.json({ error: "not found" }, 404);
-    const body = await jsonObject<{ starred?: boolean; liked?: boolean; status?: string; read?: boolean }>(c);
-    const patch: { hidden?: boolean; starred?: boolean; liked?: boolean; read?: boolean } = {};
+    const body = await jsonObject<{ starred?: boolean; liked?: boolean; status?: string; read?: boolean; opened?: boolean }>(c);
+    const patch: { hidden?: boolean; starred?: boolean; liked?: boolean; read?: boolean; opened?: boolean } = {};
     if (typeof body.starred === "boolean") patch.starred = body.starred;
     if (typeof body.liked === "boolean") patch.liked = body.liked;
     if (typeof body.read === "boolean") patch.read = body.read;
+    if (body.opened === true) patch.opened = true;
     if (body.status === "ignored") patch.hidden = true;
     else if (body.status === "active") patch.hidden = false;
     if (!Object.keys(patch).length) return c.json({ error: "nothing to update" }, 400);
     upsertUserState(userId, itemId, patch);
     // 写响应只回调用方自己的状态字段（审查必改第 8 条）：以前回整条 shape(row) + applyUserStates，
     // 于是「列表/详情里根本看不到这条」（软删、非 active、隐藏分类）的人也能从 PATCH 200 里读到全文。
-    const state = get<{ hidden: number; starred: number; liked: number; read_at: string | null }>(
-      "SELECT hidden, starred, liked, read_at FROM user_item_states WHERE user_id = ? AND item_id = ?",
+    const state = get<{ hidden: number; starred: number; liked: number; read_at: string | null; opened_at: string | null }>(
+      "SELECT hidden, starred, liked, read_at, opened_at FROM user_item_states WHERE user_id = ? AND item_id = ?",
       userId,
       itemId,
     );
@@ -3315,6 +3438,7 @@ const fetchLimit = Math.min(Math.max(offset + limit * 3, 240), 600);
       starred: state?.starred === 1,
       liked: state?.liked === 1,
       read: Boolean(state?.read_at),
+      opened: Boolean(state?.opened_at),
       hidden: state?.hidden === 1,
     });
   });
@@ -3568,7 +3692,12 @@ const fetchLimit = Math.min(Math.max(offset + limit * 3, 240), 600);
       stats: userPushStats(userId),
       quiet: isQuietNow(cfg.settings),
       channel: cfg.settings.deliverVia,
-      ready: cfg.settings.deliverVia === "webhook" ? Boolean(cfg.settings.webhookUrl) : cfg.hasToken && Boolean(cfg.chatId),
+      // app 通道没有必填凭据（投递目标是该用户的在线长连接），恒为就绪
+      ready: cfg.settings.deliverVia === "app"
+        ? true
+        : cfg.settings.deliverVia === "webhook"
+          ? Boolean(cfg.settings.webhookUrl)
+          : cfg.hasToken && Boolean(cfg.chatId),
       caps: { maxPerHour: config.userPushMaxPerHour, maxPerInstant: config.userPushMaxPerInstant },
     });
   });
@@ -3578,9 +3707,22 @@ const fetchLimit = Math.min(Math.max(offset + limit * 3, 240), 600);
     const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
     if (!body) return c.json({ error: "无效的请求体" }, 400);
     try {
-      const cfg = saveUserPushConfig(userId, body as never);
-      return c.json({ config: cfg, settings: cfg.settings, stats: userPushStats(userId), quiet: isQuietNow(cfg.settings) });
+      // adopted：本次请求是否真的从全站复制了五项规则（动作发生即 true，不看值有没有变）。
+      // rules：复制后落库的实际值，客户端拿它回填界面，不用请求里的 raw。
+      const { config: cfg, adopted } = saveUserPushConfigWithReceipt(userId, body as never);
+      return c.json({
+        config: cfg,
+        settings: cfg.settings,
+        adopted,
+        rules: ruleSetOf(cfg.settings),
+        stats: userPushStats(userId),
+        quiet: isQuietNow(cfg.settings),
+      });
     } catch (err) {
+      // 通道被锁的拒绝带 code：App 靠它（而不是猜文案）决定是否替用户「关 → 切 → 再开」
+      if (err instanceof ChannelLockedError) {
+        return c.json({ error: err.message, code: CHANNEL_LOCKED_CODE }, 400);
+      }
       return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
     }
   });
@@ -3609,12 +3751,22 @@ const fetchLimit = Math.min(Math.max(offset + limit * 3, 240), 600);
     const limited = limitUserAction(c, userId, "test");
     if (limited) return limited;
     const cfg = getUserPushConfig(userId);
+    // app 通道没有可外发的端点：有在线连接就真投一帧 notice 证明链路通；
+    // 没连接必须回 ok:false —— 否则前端会谎报「测试成功」。
+    // 不用假 item 帧：用户点开会是坏链接。
+    if (cfg.settings.deliverVia === "app") {
+      const delivered = broadcastNoticeToUser(userId, "资源雷达测试消息");
+      if (!delivered) {
+        return c.json({ ok: false, channel: "app", error: "App 当前没有在线连接，请先打开 App" });
+      }
+      return c.json({ ok: true, channel: "app", delivered });
+    }
     const viaWebhook = cfg.settings.deliverVia === "webhook";
     if (viaWebhook ? !cfg.settings.webhookUrl : !cfg.hasToken || !cfg.chatId)
       return c.json({ error: viaWebhook ? "请先保存 webhook 地址" : "请先保存 Bot Token 与 Chat ID" }, 400);
     try {
       await sendTelegramToUser(userId, "🛰 资源雷达 · 个人推送测试消息\n" + new Date().toLocaleString("zh-CN"));
-      return c.json({ ok: true });
+      return c.json({ ok: true, channel: cfg.settings.deliverVia });
     } catch (err) {
       return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
     }
@@ -3732,7 +3884,7 @@ const fetchLimit = Math.min(Math.max(offset + limit * 3, 240), 600);
       const bad = validatePassword(given);
       if (bad) return c.json({ error: bad }, 400);
     }
-    const generated = given ? "" : randomToken(9).replace(/[^A-Za-z0-9]/g, "").slice(0, 12);
+    const generated = given ? "" : generateInitialPassword(12);
     const password = given || generated;
     try {
       if (!setUserPassword(id, await hashPassword(password))) return c.json({ error: "用户不存在" }, 404);
@@ -3865,7 +4017,10 @@ const fetchLimit = Math.min(Math.max(offset + limit * 3, 240), 600);
       limit: items.length,
     });
     c.header("Content-Type", "application/rss+xml; charset=utf-8");
-    c.header("Cache-Control", salt.startsWith("user-") ? "private, no-store" : "public, max-age=300");
+    c.header(
+      "Cache-Control",
+      salt.startsWith("user-") || loginWallActive() ? "private, no-store" : "public, max-age=300",
+    );
     c.header("ETag", etag);
     return c.body(xml);
   }
@@ -4092,4 +4247,7 @@ const fetchLimit = Math.min(Math.max(offset + limit * 3, 240), 600);
       "user-" + user.id + "-" + mode,
     );
   });
+
+  // App 长连接：只有传入了 WebSocket 适配器才挂载（index.ts 传，纯 HTTP 测试不传）。
+  if (options.upgradeWebSocket) registerPushWebSocket(app, options.upgradeWebSocket);
 }

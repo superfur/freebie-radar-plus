@@ -20,6 +20,7 @@ import { KIND_LABEL, OBTAIN_HINT, OBTAIN_LABEL, categoryLabelForKind, expiresLab
 import type { Item } from "../types.ts";
 import { ItemClassificationEditor, type ClassificationPatch } from "./ItemClassificationEditor.tsx";
 import { t } from "../lib/i18n.ts";
+import { CategoryGlyph } from "./CategoryGlyph.tsx";
 import { useNow } from "../lib/clock.ts";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -184,7 +185,7 @@ export function CompactRow({
   const rawCategoryLabel = categoryLabelForKind(item.category, item.kind);
   const categoryLabel = t(rawCategoryLabel);
   // 「其它 / 其它资讯」是兜底分类，挂在每一行上只会制造噪音
-  const showCategory = rawCategoryLabel !== "其它" && rawCategoryLabel !== "其它资讯";
+  const showCategory = categoryLabel !== t("其它") && categoryLabel !== t("其它资讯");
 
   return (
     <div
@@ -198,6 +199,8 @@ export function CompactRow({
     >
       {/* 未读圆点 + 纯数字评分 */}
       <div className="flex shrink-0 items-center gap-2 pt-0.5 sm:pt-0">
+        {/* 固定符号槽：行高由标题/元信息决定，24px 的符号不会把它撑高 */}
+        <CategoryGlyph category={item.category} kind={item.kind} />
         <ReadDot read={Boolean(item.read)} />
         <span
           className={cn(
@@ -314,7 +317,9 @@ export function CompactRow({
               target="_blank"
               rel="noreferrer noopener"
               onClick={() => {
-                if (!item.read) onPatch(item.id, { read: true });
+                if (!item.read || (canLike && !item.opened)) {
+                  onPatch(item.id, { ...(canLike ? { opened: true } : {}), ...(item.read ? {} : { read: true }) });
+                }
               }}
               title={t("新标签打开原帖")}
             >
@@ -391,8 +396,12 @@ export function ItemCard({
   const aiRejected = item.ai?.keep === false;
   const showPrice = item.kind !== "news" && item.kind !== "info";
   const [imgBroken, setImgBroken] = useState(false);
+  // 图片「还没到第一帧」与「图挂了」要分开：前者只是在符号上盖了一层，后者干脆不再渲染 <img>。
+  // 与 App 侧 item_thumb.dart 的 frameBuilder / errorBuilder 同一口径。
+  const [imgReady, setImgReady] = useState(false);
   useEffect(() => {
     setImgBroken(false);
+    setImgReady(false);
   }, [item.image_url]);
   const hasImage = Boolean(item.image_url && !imgBroken);
   const scoreVariant: BadgeVariant = item.score >= 70 ? "deal" : "secondary";
@@ -408,25 +417,34 @@ export function ItemCard({
       onClick={() => onOpen(item)}
       className={cn(
         "group h-full cursor-pointer overflow-hidden transition-shadow hover:shadow-md",
-        hasImage && "pt-0",
+        "pt-0",
         item.read && "opacity-70 hover:opacity-100",
       )}
     >
-      {hasImage && (
-        <div className="relative h-40 w-full shrink-0 overflow-hidden border-b bg-muted">
+      {/* 媒体位固定存在：图片没到第一帧 / 无图 / 图挂了，底下铺的都是同一块类别符号，卡片高度不跟着「有没有封面」跳。
+          符号垫在 <img> 下面：慢图先看到符号，图到了再盖上去。 */}
+      <div className="relative h-40 w-full shrink-0 overflow-hidden border-b bg-muted">
+        <CategoryGlyph category={item.category} kind={item.kind} className="absolute inset-0 h-full w-full rounded-none" iconSize={34} />
+        {hasImage && (
           <img
             src={item.image_url!}
             alt=""
             loading="lazy"
             referrerPolicy="no-referrer"
+            onLoad={() => setImgReady(true)}
             onError={() => setImgBroken(true)}
-            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+            className={
+              "relative h-full w-full object-cover transition-[transform,opacity] duration-300 group-hover:scale-[1.03] " +
+              (imgReady ? "opacity-100" : "opacity-0")
+            }
           />
+        )}
+        {hasImage && (
           <Badge variant={scoreVariant} className="absolute top-3 right-3 tabular-nums" title={t("综合评分")}>
             {Math.round(item.score)}
           </Badge>
-        </div>
-      )}
+        )}
+      </div>
 
       <CardHeader>
         <CardTitle className={cn("line-clamp-2 leading-snug", aiRejected && "text-muted-foreground line-through")}>
@@ -517,7 +535,9 @@ export function ItemCard({
               target="_blank"
               rel="noreferrer noopener"
               onClick={() => {
-                if (!item.read) onPatch(item.id, { read: true });
+                if (!item.read || (canLike && !item.opened)) {
+                  onPatch(item.id, { ...(canLike ? { opened: true } : {}), ...(item.read ? {} : { read: true }) });
+                }
               }}
               title={t("打开原文")}
             >
@@ -816,7 +836,9 @@ export function ItemDetailDrawer({
               target="_blank"
               rel="noreferrer noopener"
               onClick={() => {
-                if (!item.read) onPatch(item.id, { read: true });
+                if (!item.read || (canLike && !item.opened)) {
+                  onPatch(item.id, { ...(canLike ? { opened: true } : {}), ...(item.read ? {} : { read: true }) });
+                }
               }}
             >
               {item.kind === "news" || item.kind === "info" ? t("查看原文详情") : t("打开原帖领取")} <ArrowUpRight />

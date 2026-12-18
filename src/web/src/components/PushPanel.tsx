@@ -128,6 +128,13 @@ function ChipToggle({
   );
 }
 
+/** 失焦/回车提交数值字段：空串或非法输入返回 null（回填当前值、不提交），避免 Number("") 夹到 min 误存。 */
+export function numericFieldOnBlur(raw: string): number | null {
+  if (raw.trim() === "") return null;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 /** 支持拖动滑杆（松手提交）与直接输入精确数值（失焦/回车提交）。 */
 function NumberField({
   label,
@@ -148,17 +155,23 @@ function NumberField({
   suffix?: string;
   onCommit: (v: number) => void;
 }) {
-  const [draft, setDraft] = useState(value);
+  const [draft, setDraft] = useState(String(value));
   const id = useId();
   useEffect(() => {
-    setDraft(value);
+    setDraft(String(value));
   }, [value]);
 
   const clampAndCommit = (raw: number) => {
     const clamped = Math.min(Math.max(Number.isFinite(raw) ? Math.round(raw) : value, min), max);
-    setDraft(clamped);
+    setDraft(String(clamped));
     if (clamped !== value) onCommit(clamped);
   };
+  const commitInput = (raw: string) => {
+    const parsed = numericFieldOnBlur(raw);
+    if (parsed === null) { setDraft(String(value)); return; }
+    clampAndCommit(parsed);
+  };
+  const parsedDraft = draft.trim() === "" ? Number.NaN : Number(draft);
 
   return (
     <Field className="gap-2">
@@ -172,10 +185,10 @@ function NumberField({
             max={max}
             step={step}
             value={draft}
-            onChange={(e) => setDraft(Number(e.target.value))}
-            onBlur={(e) => clampAndCommit(Number(e.target.value))}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={(e) => commitInput(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") clampAndCommit(Number((e.target as HTMLInputElement).value));
+              if (e.key === "Enter") commitInput((e.target as HTMLInputElement).value);
             }}
             className="w-20 text-right tabular-nums"
           />
@@ -187,10 +200,10 @@ function NumberField({
         min={min}
         max={max}
         step={step}
-        value={Math.min(Math.max(draft, min), max)}
-        onChange={(e) => setDraft(Number(e.target.value))}
-        onPointerUp={() => clampAndCommit(draft)}
-        onKeyUp={() => clampAndCommit(draft)}
+        value={Number.isFinite(parsedDraft) ? Math.min(Math.max(parsedDraft, min), max) : value}
+        onChange={(e) => setDraft(e.target.value)}
+        onPointerUp={() => commitInput(draft)}
+        onKeyUp={() => commitInput(draft)}
         aria-label={label}
         className="w-full accent-primary"
       />
@@ -884,7 +897,7 @@ export function PushPanel({
                           kinds: ["deal", "freebie"],
                           categories: ["vps", "cloud", "domain"],
                           obtainModes: ["free", "conditional", "paid"],
-                          keywords: ["黑五", "vps", "kvm", "年付"],
+                          keywords: ["黑五", "vps", "kvm", "年付"], // i18n-ignore 数据：源配置里的匹配关键词，不是界面文案
                           maxPrice: null,
                           minScore: 55,
                           instant: true,

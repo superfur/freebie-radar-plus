@@ -1,4 +1,5 @@
 import { serve } from "@hono/node-server";
+import { createNodeWebSocket } from "@hono/node-ws";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { existsSync } from "node:fs";
 import { relative, sep } from "node:path";
@@ -11,6 +12,7 @@ import { config } from "./config.ts";
 import { getDb, migrate, run } from "./db.ts";
 import { registerApi, warmClusterCache } from "./routes.ts";
 import { startPushScheduler } from "./push.ts";
+import { startTelegramBot, stopTelegramBot } from "./telegram-bot.ts";
 import { startPromptSync } from "./enrich/prompt-sync.ts";
 import { digestExists, runDaily } from "./digest.ts";
 import { startIntervalScheduler, startScheduler } from "./cron.ts";
@@ -19,7 +21,7 @@ import { ensureSources } from "./collectors/index.ts";
 import { releaseFlareSession } from "./flaresolverr.ts";
 import { pushUserDaily, startUserPushScheduler } from "./user-push.ts";
 import { blocklistBackfillNeedsAwait, ensureBlockedItemsBackfill } from "./enrich/blocked-store.ts";
-import { purgeExpiredSessions } from "./auth.ts";
+import { purgeExpiredAppCodes, purgeExpiredSessions } from "./auth.ts";
 import { getBuildInfo } from "./updater.ts";
 import { registerSecurity } from "./security.ts";
 import { registerSeo } from "./seo.ts";
@@ -63,6 +65,9 @@ run(
   new Date().toISOString(),
 );
 const app = new Hono();
+// App 长连接（/api/push/ws）：升级请求由 @hono/node-ws 转交同一个 Hono 应用，
+// 因此 Cookie 解析、登录墙与 personalSuspended 都复用既有中间件与 resolveIdentity。
+const nodeWebSocket = createNodeWebSocket({ app });
 registerSecurity(app);
 // JSON 接口动辄几十 KB，先压缩再发；/api/items?limit=100 从 75KB 降到 ~15KB
 app.use("*", compress());
@@ -103,7 +108,7 @@ if (slowLog.lagThresholdMs > 0) {
   console.warn(`[slowlog] 已开启：慢 SQL ≥${slowLog.slowQueryMs}ms、事件循环阻塞 ≥${slowLog.lagThresholdMs}ms 会打到 stderr`);
 }
 
-registerApi(app);
+registerApi(app, { upgradeWebSocket: nodeWebSocket.upgradeWebSocket });
 // freebie-radar-plus：给搜索引擎的服务端渲染页面（/deals、/item/:id、sitemap、robots），要排在静态文件兜底之前
 registerSeo(app);
 // freebie-radar-plus：每日选稿与发布到云服务器（/api/plus/picks/*，仅管理员）
@@ -155,6 +160,8 @@ if (config.enableScheduler) {
   // 聚类缓存预热挪到 listen 之前（见文件末尾），这里不再挂后台定时器。
   // 推送：攒批队列按 batchIntervalMin 定时合并发送（静默时段自动跳过）
   startPushScheduler();
+  // 自建站全局 Telegram Bot 双向交互（配了 TELEGRAM_INTERACTIVE=true 才启动）
+  startTelegramBot();
   // 云端提示词：配了 PROMPT_URL / PROMPT_EXTRA_URL 才启动
   startPromptSync();
   // 个人 Bot 攒批：各用户按自己的周期出队，与全局攒批互不干扰
@@ -194,6 +201,12 @@ if (config.enableScheduler) {
   } catch {
     /* ignore */
   }
+  // App 的交接码同样是有寿命的：过期与已核销的一起清掉
+  try {
+    purgeExpiredAppCodes();
+  } catch {
+    /* ignore */
+  }
   setInterval(tickCleanup, 12 * 3600_000);
 }
 
@@ -212,6 +225,8 @@ try {
 const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) => {
   console.log(`[radar] listening on http://${config.host}:${info.port}`);
 });
+// 必须把 ws 的 upgrade 监听挂到同一台 HTTP server 上，否则 /api/push/ws 握手永远停在 101 之前
+nodeWebSocket.injectWebSocket(server);
 if (server instanceof HttpServer) {
   server.requestTimeout = 30_000;
   server.headersTimeout = 10_000;
@@ -220,6 +235,7 @@ if (server instanceof HttpServer) {
 
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
   process.on(sig, () => {
+    stopTelegramBot();
     server.close();
     Promise.race([releaseFlareSession(), new Promise((r) => setTimeout(r, 800))]).finally(() => {
       process.exit(0);
