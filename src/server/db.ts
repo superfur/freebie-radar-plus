@@ -80,6 +80,7 @@ const MIGRATIONS: MigrationEntry[] = [
     fetched      INTEGER NOT NULL DEFAULT 0,
     inserted     INTEGER NOT NULL DEFAULT 0,
     skipped      INTEGER NOT NULL DEFAULT 0,
+    drops        TEXT,
     duration_ms  INTEGER,
     error        TEXT
   );
@@ -842,6 +843,70 @@ const MIGRATIONS: MigrationEntry[] = [
       CREATE INDEX IF NOT EXISTS idx_blocked_keyword_items_rule ON blocked_keyword_items(rule_id);
     `);
   }),
+  /**
+   * v51：App 端第三方登录的一次性交接码（表 `app_auth_codes`）。
+   *
+   * 为什么需要这张表：App 用系统浏览器做完 OAuth 之后，会话 Cookie 留在浏览器的 Cookie 罐里，
+   * App 自己拿不到；而把**会话 ID** 直接塞进 deep link 又等于「截获一次链接 = 永久登录」。
+   * 折中做法是发一个 2 分钟、只能用一次的 code，App 用它 POST /api/auth/app/exchange 换会话。
+   *
+   * 只存 `code_hash`（sha256）：库被读走也换不出会话；`used_at` 是单次使用的判据，
+   * 核销走一条带 `used_at IS NULL` 条件的 UPDATE，并发重放只有一个能成功。
+   * 新表用 `CREATE TABLE IF NOT EXISTS`，回拨 user_version 重放只会空转。
+   */
+  guarded((conn) => {
+    conn.exec(`
+      CREATE TABLE IF NOT EXISTS app_auth_codes (
+        code_hash  TEXT PRIMARY KEY,
+        user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        used_at    TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_app_auth_codes_expiry ON app_auth_codes(expires_at);
+    `);
+  }),
+  /**
+   * v52：给交接码补 PKCE 绑定（`app_auth_codes.code_challenge`）。
+   *
+   * v51 的交接码只能证明「有人完成了 OAuth」，证明不了「兑换它的就是发起授权的那台 App」：
+   * `radar://` 这个 scheme 谁都能在 Android 上声明，码被别的 App 抢走就能换到 30 天会话。
+   * 所以发起登录时 App 用 `code_verifier` 算出 S256 challenge 塞进 start 请求，
+   * 服务端把 challenge 与码一起存，兑换时必须交回 verifier 且 hash 对得上才核销。
+   *
+   * v51 已经推到 PR head 上（可能有人跑过），按「已发布迁移只追加」的规矩：不改 v51，
+   * 这里补列。没有 challenge 的旧码一律拒绝（它们 2 分钟就过期，不影响任何人）。
+   * `ALTER TABLE ADD COLUMN` 没有 IF NOT EXISTS，所以走列存在性检查，回拨重放也安全。
+   */
+  guarded((conn) => {
+    if (tableColumns(conn, "app_auth_codes").includes("code_challenge")) return;
+    conn.exec("ALTER TABLE app_auth_codes ADD COLUMN code_challenge TEXT");
+  }),
+  /**
+   * v53：采集运行记录补「分环节丢弃计数」（`runs.drops`）。
+   *
+   * 起因是一次误判：线上 v2ex-free 连续 1.5 天 fetched=10 / inserted=0 / skipped=10，
+   * 看着像「源空转了」，实际这 10 条全是 existing（同一个帖每轮刷新一遍），
+   * 真正被丢掉的（发布时间早于保留线、URL 撞唯一索引、清洗后空标题）
+   * 在 skipped 这一个数里完全分不出来 —— 只能连上机器手工查库才能判断，太贵。
+   *
+   * 现在 skipped 仍保留（保持既有语义与看板），另外把四个出口写进 drops：
+   * `{"invalid":n,"existing":n,"stale":n,"unique":n}`，/api/runs 直接读得到。
+   * 老库靠列存在性检查补列，回拨 user_version 重放时直接空转。
+   */
+  guarded((conn) => repairRunsDropsColumn(conn)),
+  /**
+   * v54：个性化排序信号纯净化 —— 拆离「点开原文 (`opened_at`)」与「手动标已读 (`read_at`)」，
+   * 并给 `user_item_states` 补齐分字段行为时间戳（`opened_at / starred_at / liked_at / hidden_at`）。
+   *
+   * 为什么必须拆开：
+   *   1. 此前点外链与「手动标已读 / 全部标已读」共用 `read_at`，批量标已读会把 +0.2 正信号混进分子；
+   *   2. 此前 `user_item_states` 只有行级 `updated_at`，标已读会刷新整行时间，扭曲收藏/点赞/关闭的衰减时间；
+   *      分字段时间戳让公开站与自建站按命中档位取精确行为时间衰减，同时消除了「无法区分取消与默认 0」的边界。
+   *
+   * 全部使用 PRAGMA table_info 守卫的 nullable TEXT 列，回拨 user_version 重放幂等安全。
+   */
+  guarded((conn) => repairPersonalizeSignalColumns(conn)),
 ];
 /**
  * 迁移链的段数 = 最新 user_version。
@@ -1043,6 +1108,12 @@ const REQUIRED_COLUMNS: { table: string; column: string }[] = [
   // 少了它「历史人工关闭项」就会被当成 AI 判噪整批删掉（审查必改第 1 条）。
   { table: "items", column: "ignored_by" },
   { table: "items", column: "deleted_at" },
+  // v54：点开原文与多用户分字段行为时间戳
+  { table: "items", column: "opened_at" },
+  { table: "user_item_states", column: "opened_at" },
+  { table: "user_item_states", column: "starred_at" },
+  { table: "user_item_states", column: "liked_at" },
+  { table: "user_item_states", column: "hidden_at" },
 ];
 
 function tableColumns(conn: DatabaseSync, table: string): string[] {
@@ -1231,6 +1302,42 @@ function repairItemsDedupBucket(conn: DatabaseSync): void {
 
 
 /**
+ * runs.drops —— 一次采集里被丢掉的条目按环节计数（JSON，见 collectors/index.ts 的 RunDrops）。
+ *
+ * 只做 ADD COLUMN，不重建表：这一列是纯观测字段，缺了不影响任何写入，读到 null 就当没有。
+ * `ALTER TABLE ADD COLUMN` 没有 IF NOT EXISTS，所以走列存在性检查，回拨 user_version 重放只会空转。
+ *
+ * 幂等性还有一个用途：v53 之前建的库（含生产）在升级时会跑 v53 一次，
+ * 而半成品库（user_version 已越过 v44 却没补列）由 structureRepairMigration 兜底调一次。
+ */
+function repairRunsDropsColumn(conn: DatabaseSync): void {
+  // structureRepairMigration 的约定是「表没建全就什么都不做」：runs 缺失时
+  // PRAGMA table_info 会安静地返回空数组，接着 ALTER TABLE runs 就会撞 no such table，
+  // 把本来只是想自检的启动路径变成 crash loop。
+  if (!tableExists(conn, "runs")) return;
+  if (tableColumns(conn, "runs").includes("drops")) return;
+  conn.exec("ALTER TABLE runs ADD COLUMN drops TEXT");
+}
+
+/**
+ * v54：拆离「点开原文 (`opened_at`)」与「手动标已读 (`read_at`)」，
+ * 并给 `user_item_states` 补分字段行为时间戳（`opened_at / starred_at / liked_at / hidden_at`）。
+ * 幂等：逐列检查 `PRAGMA table_info`，表不存在时静默跳过，重放安全。
+ */
+function repairPersonalizeSignalColumns(conn: DatabaseSync): void {
+  if (tableExists(conn, "items")) {
+    const itemCols = tableColumns(conn, "items");
+    if (!itemCols.includes("opened_at")) conn.exec("ALTER TABLE items ADD COLUMN opened_at TEXT");
+  }
+  if (tableExists(conn, "user_item_states")) {
+    const stateCols = tableColumns(conn, "user_item_states");
+    for (const name of ["opened_at", "starred_at", "liked_at", "hidden_at"]) {
+      if (!stateCols.includes(name)) conn.exec(`ALTER TABLE user_item_states ADD COLUMN ${name} TEXT`);
+    }
+  }
+}
+
+/**
  * user_item_states.liked —— 公开站点赞信号（v40；v44 补列时也走这里）。
  *
  * 与 items.liked 同属 REQUIRED_COLUMNS，所以修复体必须也在 v44/v45 里跑一遍：
@@ -1312,6 +1419,11 @@ function structureRepairMigration(conn: DatabaseSync): void {
   // v48 的读路径索引也在这里补一次：索引缺失不会让查询报错，只会悄悄退化成全表扫，
   // 「版本号到了、索引没到」这种半成品必须能自愈，否则用户只会觉得「升级后一直很慢」。
   repairItemsReadPathIndexes(conn);
+  // runs.drops：分环节丢弃计数（见 RunDrops）。老库靠这里补列，不推进 user_version ——
+  // 它只是「让 /api/runs 能解释自己」，缺了不影响任何写入，天然可重放。
+  repairRunsDropsColumn(conn);
+  // v54：点开原文与多用户分字段行为时间戳
+  repairPersonalizeSignalColumns(conn);
 }
 
 /**
@@ -1434,14 +1546,8 @@ function isDuplicateColumnError(err: unknown): boolean {
  *
  * 只支持 SQLite 迁移脚本的**常见子集**，不是完整的 SQLite 词法器：
  * - 支持：字符串/标识符引号里的分号（'…' / "…" / `…` / [bracket]）、行注释（-- …）、
- *   以及 CREATE TRIGGER … BEGIN … END 触发器体里的分号（靠「语句以 CREATE TRIGGER 开头
- *   且当前缓冲区不以 END 结尾」判断，遇到 END 后的那个分号才切）。
- * - **不支持**（当前 39 个字符串迁移里均未出现，属于已知边界）：
- *   1. 块注释（slash-star … star-slash）内含分号：这类脚本会被切成 3 段而不是 2 段；
- *   2. 触发器体内带 CASE … END：END 会被误判成触发器结束，`BEGIN … CASE WHEN 1 THEN 2 END;` 提前切断；
- *   3. 触发器体内任何以 END 结尾的中间语句都会被同样误判（不只 CASE）。
- *   真要写这类迁移，请改写成不含分号块注释、触发器内不用 CASE 的形式，或先升级这个函数
- *   （例如数 BEGIN/END 深度）。
+ *   块注释（slash-star … star-slash）、以及 CREATE TRIGGER … BEGIN … END 触发器体里的分号
+ *   与嵌套 CASE … END（统计剥离引号与标识符后的 BEGIN/CASE 与 END 平衡度，遇到配平的 END 后的分号才切）。
  *
  * 导出说明：与 applySqlMigration 同因 —— 生产代码只在本文件内调用，导出给 migration 测试
  * 直接断言切分结果（审查 P1-新-4：CREATE TRIGGER 分支此前零覆盖）。
@@ -1467,11 +1573,27 @@ export function splitSqlStatements(sql: string): string[] {
       current += "\n";
       continue;
     }
+    if (char === "/" && sql[i + 1] === "*") {
+      i += 2;
+      while (i < sql.length && !(sql[i] === "*" && sql[i + 1] === "/")) i += 1;
+      i += 1;
+      current += " ";
+      continue;
+    }
     if (char === ";") {
-      // CREATE TRIGGER … BEGIN … END; 里的分号不是语句边界
-      if (/^\s*CREATE\s+(TEMP\s+)?TRIGGER\b/i.test(current) && !/\bEND\s*$/i.test(current)) {
-        current += char;
-        continue;
+      // CREATE TRIGGER … BEGIN … END; 里的分号不是语句边界；支持触发器内含 CASE … END
+      if (/^\s*CREATE\s+(?:TEMP\s+|TEMPORARY\s+)?TRIGGER\b/i.test(current)) {
+        const stripped = current
+          .replace(/'(?:''|[^'])*'/g, "''")
+          .replace(/"(?:""|[^"])*"/g, '""')
+          .replace(/`(?:``|[^`])*`/g, "``")
+          .replace(/\[[^\]]*\]/g, "[]");
+        const opens = (stripped.match(/\b(?:BEGIN|CASE)\b/gi) ?? []).length;
+        const closes = (stripped.match(/\bEND\b/gi) ?? []).length;
+        if (opens > closes || !/\bEND\s*$/i.test(current)) {
+          current += char;
+          continue;
+        }
       }
       statements.push(current);
       current = "";
@@ -1581,6 +1703,9 @@ export function migrate(): number {
 export function closeDb(): void {
   db?.close();
   db = null;
+  // 新連線的 total_changes() 與事務深度都會從 0 重啟，不可殘留舊連線計數造成 dbRevision() 凍在 0
+  excludedWriteCount = 0;
+  txDepth = 0;
 }
 
 /**
@@ -1701,16 +1826,20 @@ function transaction<T>(begin: "BEGIN" | "BEGIN IMMEDIATE", fn: () => T): T {
     else conn.exec(`RELEASE ${savepoint}`);
     return out;
   } catch (err) {
-    if (depth === 0) {
-      conn.exec("ROLLBACK");
-    } else {
-      // 只回滚内层的写入，然后释放这个 savepoint（外层还能继续，也能整体回滚）
-      conn.exec(`ROLLBACK TO ${savepoint}`);
-      conn.exec(`RELEASE ${savepoint}`);
+    try {
+      if (depth === 0) {
+        conn.exec("ROLLBACK");
+      } else {
+        // 只回滚内层的写入，然后释放这个 savepoint（外层还能继续，也能整体回滚）
+        conn.exec(`ROLLBACK TO ${savepoint}`);
+        conn.exec(`RELEASE ${savepoint}`);
+      }
+    } catch {
+      /* 连接可能已在事务内被 closeDb() 关闭，或事务已自动回滚 */
     }
     throw err;
   } finally {
-    txDepth -= 1;
+    if (txDepth > 0) txDepth -= 1;
   }
 }
 

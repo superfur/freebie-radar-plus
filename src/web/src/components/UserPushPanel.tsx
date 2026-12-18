@@ -62,7 +62,24 @@ type Preview = {
   queued: number;
 };
 
-const num = (v: unknown, fallback: number): number => (Number.isFinite(Number(v)) ? Number(v) : fallback);
+export function parseNumericSetting(v: unknown, fallback: number): number {
+  if (v === null || v === undefined || typeof v === "boolean") return fallback;
+  if (typeof v === "string" && v.trim() === "") return fallback;
+  const parsed = Number(v);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+const num = parseNumericSetting;
+/** 失焦提交数值设置：空串或非法输入返回 null（不发起保存），避免 Number("") 被存成 0。 */
+export function numericSettingOnBlur(raw: string): number | null {
+  if (raw.trim() === "") return null;
+  const parsed = parseNumericSetting(raw, Number.NaN);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+/** 读取非 2xx 响应的 error 文案；响应体不是 JSON 时回落 null。 */
+export async function readErrorBody(res: Response): Promise<string | null> {
+  const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
+  return typeof body?.error === "string" ? body.error : null;
+}
 const str = (v: unknown, fallback: string): string => (typeof v === "string" ? v : fallback);
 const bool = (v: unknown, fallback: boolean): boolean => (typeof v === "boolean" ? v : fallback);
 const REJECTION_LABEL: Record<string, string> = {
@@ -112,7 +129,9 @@ export function UserPushPanel({ boot }: { boot: Bootstrap }) {
   const load = useCallback(async () => {
     try {
       const res = await fetch("/api/me/push");
-      if (!res.ok) throw new Error(((await res.json()) as { error?: string }).error ?? t("配置加载失败"));
+      if (!res.ok) {
+        throw new Error((await readErrorBody(res)) ?? t("配置加载失败"));
+      }
       if (alive.current) {
         const data = (await res.json()) as MePushPayload;
         setPayload(data);
@@ -144,11 +163,11 @@ export function UserPushPanel({ boot }: { boot: Bootstrap }) {
           headers: { "content-type": "application/json" },
           body: JSON.stringify(patch),
         });
-        const data = (await res.json().catch(() => ({}))) as Partial<MePushPayload> & { error?: string };
         if (!res.ok) {
-          notify(data.error ?? t("保存失败"));
+          notify((await readErrorBody(res)) ?? t("保存失败"));
           return false;
         }
+        const data = (await res.json().catch(() => ({}))) as Partial<MePushPayload>;
         if (alive.current) {
           setPayload((prev) => prev ? { ...prev, ...data } : prev);
           setPreview(null);
@@ -168,8 +187,10 @@ export function UserPushPanel({ boot }: { boot: Bootstrap }) {
 
   if (loading) return <Card><CardContent className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner />{t("加载个人推送配置中…")}</CardContent></Card>;
   if (!payload || !cfg) return <Alert variant="destructive"><AlertDescription className="flex flex-wrap items-center gap-2">{loadError ?? t("无法读取个人推送配置")} <Button type="button" variant="outline" size="sm" onClick={() => void load()}>{t("重试")}</Button></AlertDescription></Alert>;
+  // app 通道没有凭据：投递目标是 App 长连接，所以永远「就绪」
+  const viaApp = cfg.settings.deliverVia === "app";
   const viaWebhook = cfg.settings.deliverVia === "webhook";
-  const ready = viaWebhook ? Boolean(cfg.settings.webhookUrl) : cfg.hasToken && Boolean(cfg.chatId);
+  const ready = viaApp ? true : viaWebhook ? Boolean(cfg.settings.webhookUrl) : cfg.hasToken && Boolean(cfg.chatId);
   const credentialsDirty = viaWebhook
     ? webhookInput.trim() !== str(cfg.settings.webhookUrl, "") || secretInput !== str(cfg.settings.webhookSecret, "")
     : Boolean(tokenInput.trim()) || chatInput.trim() !== cfg.chatId;
@@ -182,7 +203,7 @@ export function UserPushPanel({ boot }: { boot: Bootstrap }) {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Bot className="size-4 text-primary" /> {viaWebhook ? "Webhook" : "Telegram"} {t("渠道")}
+            <Bot className="size-4 text-primary" /> {viaApp ? t("App 通知") : viaWebhook ? "Webhook" : "Telegram"} {t("渠道")}
           </CardTitle>
           <CardAction className="flex items-center gap-2">
             <Badge variant={cfg.enabled ? "deal" : "secondary"}>
@@ -253,11 +274,11 @@ export function UserPushPanel({ boot }: { boot: Bootstrap }) {
         <Card ref={credentialsRef}>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <KeyRound className="size-4 text-primary" /> {viaWebhook ? t("Webhook 凭据") : t("Bot 凭据")}
+              <KeyRound className="size-4 text-primary" /> {viaApp ? t("推送通道") : viaWebhook ? t("Webhook 凭据") : t("Bot 凭据")}
             </CardTitle>
             <CardAction>
               <Badge variant="secondary">
-                {cfg.settings.deliverVia === "webhook" ? "Webhook" : "Telegram"}
+                {viaApp ? t("App 通知（无外部通道）") : cfg.settings.deliverVia === "webhook" ? "Webhook" : "Telegram"}
               </Badge>
             </CardAction>
           </CardHeader>
@@ -268,8 +289,9 @@ export function UserPushPanel({ boot }: { boot: Bootstrap }) {
                 variant="outline"
                 value={typeof cfg.settings.deliverVia === "string" ? cfg.settings.deliverVia : ""}
                 onValueChange={async (picked) => {
-                  const v = (["telegram", "webhook"] as const).find((option) => option === picked);
-                  if (!v) return;
+                  const v = (["telegram", "webhook", "app"] as const).find((option) => option === picked);
+                  if (!v || v === cfg.settings.deliverVia) return;
+                  if (viaApp && !window.confirm(t("切走会关闭 App 通道，App 将恢复只收全站推送。继续吗？"))) return;
                   if (credentialsDirty && !window.confirm(t("切换渠道会放弃当前未保存的凭据更改，继续吗？"))) return;
                   if (await save({ deliverVia: v, enabled: false })) {
                     setTokenInput(""); setChatInput(cfg.chatId);
@@ -280,9 +302,9 @@ export function UserPushPanel({ boot }: { boot: Bootstrap }) {
                 }}
                 className="w-full"
               >
-                {(["telegram", "webhook"] as const).map((v) => (
+                {(["telegram", "webhook", "app"] as const).map((v) => (
                   <ToggleGroupItem key={v} value={v} className="flex-1">
-                    {v === "telegram" ? "Telegram Bot" : "Webhook"}
+                    {v === "telegram" ? "Telegram Bot" : v === "webhook" ? "Webhook" : t("App 通知")}
                   </ToggleGroupItem>
                 ))}
               </ToggleGroup>
@@ -320,7 +342,14 @@ export function UserPushPanel({ boot }: { boot: Bootstrap }) {
                   }} className="self-start">{t("保存 Webhook")}</Button>
                 </>
               ) : null}
-              {!viaWebhook && <>
+              {viaApp && (
+                <Alert>
+                  <AlertDescription>
+                    {t("App 通道不需要 Bot Token 或 Webhook：推送直达 App 长连接，由 App 端管理；App 关着期间的条目不会补发。")}
+                  </AlertDescription>
+                </Alert>
+              )}
+              {!viaWebhook && !viaApp && <>
                 <Field>
                   <FieldLabel htmlFor="me-push-token">Bot Token</FieldLabel>
                   <Input
@@ -370,9 +399,9 @@ export function UserPushPanel({ boot }: { boot: Bootstrap }) {
                           headers: { "content-type": "application/json" },
                           body: JSON.stringify({ botToken: tokenInput.trim() || undefined }),
                         });
-                        const data = (await res.json().catch(() => ({}))) as { error?: string; chats?: typeof detected };
-                        if (!res.ok) notify(data.error ?? t("探测失败"));
+                        if (!res.ok) notify((await readErrorBody(res)) ?? t("探测失败"));
                         else {
+                          const data = (await res.json().catch(() => ({}))) as { chats?: typeof detected };
                           setDetected(data.chats ?? []);
                           notify((data.chats?.length ?? 0) ? t("探测到 {n} 个会话", { n: data.chats!.length }) : t("没探测到会话，先给 Bot 发一句 /start"));
                         }
@@ -458,9 +487,23 @@ export function UserPushPanel({ boot }: { boot: Bootstrap }) {
                 setBusy("test");
                 try {
                   const res = await fetch("/api/me/push/test", { method: "POST" });
-                  const data = (await res.json().catch(() => ({}))) as { error?: string };
-                  notify(res.ok ? t("测试消息已发出") : (data.error ?? t("发送失败")));
-                  if (res.ok) setTested(true);
+                  if (!res.ok) {
+                    notify((await readErrorBody(res)) ?? t("发送失败"));
+                  } else {
+                    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: unknown; channel?: string; delivered?: number };
+                    if (data.channel === "app") {
+                      // app 通道的「测试」是真投一帧 notice：0 条连接时服务端回 ok:false，这里不谎报成功
+                      if (data.ok && (data.delivered ?? 0) > 0) {
+                        setTested(true);
+                        notify(t("测试提示已推送到 {n} 台设备", { n: data.delivered ?? 0 }));
+                      } else {
+                        notify(typeof data.error === "string" ? data.error : t("App 当前没有在线连接，请先打开 App"));
+                      }
+                    } else {
+                      notify(t("测试消息已发出"));
+                      setTested(true);
+                    }
+                  }
                   void loadLogs();
                 } catch {
                   notify(t("网络异常，无法确认发送结果，请查看推送记录"));
@@ -481,8 +524,12 @@ export function UserPushPanel({ boot }: { boot: Bootstrap }) {
                 try {
                   if (payload.quiet && !window.confirm(t("当前是免打扰时段，仍要发送自己的攒批队列吗？"))) return;
                   const res = await fetch("/api/me/push/flush", { method: "POST" });
-                  const data = (await res.json().catch(() => ({}))) as { sent?: number; queued?: number; error?: string };
-                  notify(res.ok ? t("已发 {sent} 条，队列剩 {queued}", { sent: data.sent ?? 0, queued: data.queued ?? 0 }) : (data.error ?? t("发送失败")));
+                  if (!res.ok) {
+                    notify((await readErrorBody(res)) ?? t("发送失败"));
+                  } else {
+                    const data = (await res.json().catch(() => ({}))) as { sent?: number; queued?: number };
+                    notify(t("已发 {sent} 条，队列剩 {queued}", { sent: data.sent ?? 0, queued: data.queued ?? 0 }));
+                  }
                   await load();
                   void loadLogs();
                 } catch {
@@ -517,7 +564,7 @@ export function UserPushPanel({ boot }: { boot: Bootstrap }) {
                     max={100}
                     defaultValue={num(s.instantScore, 70)}
                     key={`instant-${num(s.instantScore, 70)}`}
-                    onBlur={(e) => void save({ instantScore: Number(e.target.value) })}
+                    onBlur={(e) => { const v = numericSettingOnBlur(e.target.value); if (v === null) e.target.value = String(num(s.instantScore, 70)); else void save({ instantScore: v }); }}
                     className="tabular-nums"
                   />
                 </Field>
@@ -530,7 +577,7 @@ export function UserPushPanel({ boot }: { boot: Bootstrap }) {
                     max={100}
                     defaultValue={num(s.batchScore, 60)}
                     key={`batch-${num(s.batchScore, 60)}`}
-                    onBlur={(e) => void save({ batchScore: Number(e.target.value) })}
+                    onBlur={(e) => { const v = numericSettingOnBlur(e.target.value); if (v === null) e.target.value = String(num(s.batchScore, 60)); else void save({ batchScore: v }); }}
                     className="tabular-nums"
                   />
                 </Field>
@@ -548,7 +595,7 @@ export function UserPushPanel({ boot }: { boot: Bootstrap }) {
                   max={payload.caps.maxPerHour}
                   defaultValue={num(s.maxPerHour, 24)}
                   key={`hourly-${num(s.maxPerHour, 24)}`}
-                  onBlur={(e) => void save({ maxPerHour: Number(e.target.value) })}
+                  onBlur={(e) => { const v = numericSettingOnBlur(e.target.value); if (v === null) e.target.value = String(num(s.maxPerHour, 24)); else void save({ maxPerHour: v }); }}
                   className="tabular-nums"
                 />
                 <FieldDescription>{t("站点上限 {n} 条/小时", { n: payload.caps.maxPerHour })}</FieldDescription>
@@ -648,7 +695,7 @@ export function UserPushPanel({ boot }: { boot: Bootstrap }) {
                 try {
                   const res = await fetch("/api/me/push/preview");
                   if (res.ok) setPreview((await res.json()) as Preview);
-                  else notify(((await res.json()) as { error?: string }).error ?? t("试算失败"));
+                  else notify((await readErrorBody(res)) ?? t("试算失败"));
                 } catch {
                   notify(t("网络异常，试算失败，请重试"));
                 } finally {

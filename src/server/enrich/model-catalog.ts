@@ -14,6 +14,7 @@ import * as undici from "undici";
 import { ANTHROPIC_VERSION, anthropicApiRoot, normalizeAiProtocol, type AiProtocol } from "../../shared/ai-protocol.ts";
 import { normalizeModelProfile, type AiModelProfile } from "../../shared/ai-model.ts";
 import { config, isPublicSite } from "../config.ts";
+import { isCloudMetadataAddress, isCloudMetadataHost } from "../cloud-metadata.ts";
 import { isPublicAddress, type ResolvedAddress } from "../webhook.ts";
 
 /** 端点回复超过该字节数直接拒绝：列表被截断就不是合法 JSON，截断反而更糟。 */
@@ -265,6 +266,7 @@ async function readBounded(response: Response, url: string): Promise<string> {
   return new TextDecoder().decode(body);
 }
 
+
 /** 端点地址的放行规则：与 webhook 一致，公开站默认禁止打到本机/内网/保留地址。 */
 function allowPrivateTarget(): boolean {
   return !isPublicSite && config.webhookAllowPrivate;
@@ -276,6 +278,9 @@ function allowPrivateTarget(): boolean {
  */
 async function pinOf(url: URL, resolver: typeof lookup, privateOk: boolean): Promise<ResolvedAddress[]> {
   const host = url.hostname.replace(/^\[|\]$/g, "");
+  if (isCloudMetadataHost(host)) {
+    throw new ModelDiscoveryError("端点不允许指向云端元数据地址");
+  }
   const family = isIP(host);
   if (family) return [{ address: host, family }];
   let found: ResolvedAddress[];
@@ -285,6 +290,9 @@ async function pinOf(url: URL, resolver: typeof lookup, privateOk: boolean): Pro
     throw new ModelDiscoveryError(`无法解析端点域名：${host}`, { cause: err });
   }
   if (!found.length) throw new ModelDiscoveryError(`无法解析端点域名：${host}`);
+  if (found.some((a) => isCloudMetadataAddress(a.address))) {
+    throw new ModelDiscoveryError("端点不允许指向云端元数据地址");
+  }
   if (!privateOk && found.some((a) => !isPublicAddress(a.address))) {
     throw new ModelDiscoveryError("端点不允许指向本机、内网或保留地址");
   }
@@ -357,9 +365,13 @@ async function validateTarget(raw: string, resolver: typeof lookup): Promise<Val
     throw new ModelDiscoveryError("端点地址不能带用户名或密码");
   }
   // `WEBHOOK_ALLOW_PRIVATE=1` 只放宽「保留/内网 IP」这一条，scheme 与凭据校验照旧；
-  // 与 webhook.ts 的放行口径一致（那边同样整体跳过 host 拦截）。
+  // 与 webhook.ts 的放行口径一致：放行私网时元数据地址同样始终拒绝。
   const allowPrivate = allowPrivateTarget();
-  const host = url.hostname.replace(/^\[|\]$/g, "");
+  const host = url.hostname.replace(/^\[|\]$/g, "").replace(/\.+$/, "");
+  // 云端元数据地址（IMDS）永不放行，即使显式开启 WEBHOOK_ALLOW_PRIVATE=1
+  if (isCloudMetadataHost(host)) {
+    throw new ModelDiscoveryError("端点不允许指向云端元数据地址");
+  }
   if (allowPrivate) {
     // 放行私网时也要解析出地址来钉住 socket —— 不解析就等于放弃 pinning。
     return { url, pinned: await pinOf(url, resolver, true) };

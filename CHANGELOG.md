@@ -1,5 +1,212 @@
 # 变更记录
 
+## v1.11.0 — 2026-12-13
+
+这一版把 App 的图标与文案质量抬上来：Android 启动图标换成项目自己的 logo（传统、圆形、自适应、单色四种形态），i18n 检查从「包含即算覆盖」改成精确判据并第一次接进 CI，漏翻和错 token 的偶发红灯都不再靠人发现。
+
+### 新增
+
+- **Android 启动图标换成项目 logo（#53）**：传统 / 圆形 / 自适应 / 单色四种形态一起按 `docs/logo.svg` 重出，桌面、任务切换器和 Android 13+ 主题图标里都是站点自己的标识；清单补了 `android:roundIcon`，通知小图标也换成 24dp 下仍能看清的剪影版 `ic_stat_radar`（原来那张缩到 24dp 糊成一团）。
+- **界面文案必须走 `t()`，裸字面量默认判漏翻（#58）**：i18n 检查的判据从「包含即算覆盖」换成精确匹配 + TypeScript AST 分类候选——`t()` / `tr()` 参数与 JSX 文本必须命中词条，其余裸字面量只统计不判定；注释掉的词条不再算覆盖，占位符名不同的同句单列为「近似命中」不参与判定。顺带补齐 13 条漏词（ActiveFilters / ExternalProvidersPanel / ItemView / 密码）。
+
+### 修复
+
+- **补齐 App 推送通道的 7 条英文词条（#56）**：推送通道设置页有 7 条文案只有中文，英文界面直接漏出中文；现补齐，README.en 的文档清单也补上 android-assets。
+- **通知小图标的 alpha 检查现在真能让 CI 失败（#55）**：修正 Android 图标文档里透明度归属与判据的三处错误（`strokeAlpha` 属于前景层、不在 monochrome 层；「满版不透明 = alpha 处处为 1」换成实测数字），并新增 `scripts/check-notification-icon.mjs` 与对应 CI 步骤：`setSmallIcon` 指向的图在 mdpi 档不透明像素占比必须低于 60%，违规就让流水线红。
+- **错 token 的测试不再有 1/64 的假失败（#59）**：原写法 `token.slice(0,-1) + 'x'` 在末位恰好是 `x` 时与原值相同（base64url 字母表含 `x`），已两次打红 main 并连带跳过 Docker publish；改成把末位映射到另一个字符，必然不等且长度不变，另加断言把「不同」与「等长」钉住。
+
+### 其他 / 内部改动
+
+- **Android 图标与通知资源规范成文（#54、#55）**：新增 `docs/android-assets.md`，把四种启动图标形态、自适应图层的缩放与留白、通知小图标的尺寸与 alpha 要求写清楚，并接进 VitePress「开发与维护」侧栏与 README 文档表——属于规范文档与 CI 基建，不是新功能。
+- **i18n 检查接进 CI（#57）**：`scripts/i18n-check.mjs` 一直存在但没接到流水线，#56 那种漏词只能靠人肉发现；现在跟在 Build web 之后跑，一行覆盖率加待翻译清单，漏翻直接失败。
+- **新增检查判据设计指南，并修正通知图标示例（#60、#61）**：把「判据要精确、分母要说清、示例要能跑」这类经验写成设计指南，随后修正通知图标示例与分母变化说明两处笔误。同属文档基建。
+
+## v1.10.0 — 2026-12-12
+
+这一版把个人推送补成完整链路：App 能收按自己规则筛出来的条目，也能在「我的 → 提醒」里挑内容、先试算再保存；Web 游客侧的回显与计数改用同一口径，采集的插入线与清理线也对齐了。
+
+> 注：本版 Release 正文的日期沿用发布时的 12-11（标题日期笔误，未重打 tag）
+
+### 新增
+
+- **个人推送新增 app 投递通道（仅服务端）（#50）**：`deliverVia` 多一个 `app`，仍然走
+  既有引擎（静默时段 / 频控 / 去重 / AI 判定 / 路由分流），只是不外发——投递成功后由
+  `broadcastPersonalPush` 推给该用户的 App 长连接。纯 App 用户此前收不到「按自己规则」
+  的通知：`saveUserPushConfig` 硬校验必须有 telegram / webhook 通道，而全站广播只发给
+  `enabled=0` 的在线用户、不看个人规则。app 用户不再要求 token / chat，
+  `GET /api/me/push` 的 `ready` 对 app 恒为真；`activeUsers` 对 0 连接的 app 用户直接跳过
+  （离线零收益，也避免 `user_push_deliveries` 堆 `queued`）。`push-ws.ts` 一行未改：重复
+  投递由 `usersWithEnabledPersonalPush()` 的 `enabled=1` 排除兜住
+- **推送内容设置（形态 / 分类 / 最低分 + 试算 + 复制全站规则）（#52）**：「我的 → 提醒」
+  原来只有一个开关，现在能选内容子集。三个控件对应服务端字段：形态 = `obtainModes`
+  （6 项全露出，至少留一项，全取消只提示不提交）、分类 = `categories`（多选 + 全选 /
+  全不选 + 已选 N/M，空数组文案写明是「不限」而不是「一个都不推」）、最低分 =
+  `instantScore`（0–100 步长 5；`batchScore` 由服务端夹紧，App 里不出现只属于专题路由的
+  `minScore`）。试算走 `GET /api/me/push/preview?limit=12`，标题拆成「即时 N 条 · 攒批 M 条」
+  ——合成一个总数会被读成「马上会收到 N 条」，而攒批有 `batchIntervalMin` 延迟；副行给
+  `matched / scanned`，并写明「按规则命中算，不等于一定推送」与「限时 / 兑换码类条目先经过
+  获取方式判定，不受最低分影响」
+- **「复制全站规则」做成真按钮，回执显式**：只发 `{copyFromGlobal:true}`，不再夹带
+  `deliverVia`——复制与通道无关，带上它就成了「开着推送切通道」。`PATCH /api/me/push`
+  新增回执字段 `adopted`（本次请求真的执行了复制，动作发生即 true，与值是否变化无关）与
+  `rules`（复制后落库的五项实际值，取自 `ruleSetOf(cfg.settings)`，不用请求里的 raw）；
+  文案写明是拷贝不是跟随，全站以后改了不会同步。旧的 `adoptGlobal` 要求「本次请求切到
+  app」且「此前没自定义过筛选口径」，让这个按钮对老用户等于假的——`instantScore=80` 的人
+  点下去什么都不会变；现在只保留「必须在 app 通道」这个前提，删掉随之不再使用的
+  `hasCustomPushRules` 与 `sameRuleSet`。没有任何自动路径会带这个 flag：`src/web` 与
+  `app/lib` 零命中，采集 / 调度 / 日报 / 全站群推零命中。首次开启（规则仍与 defaults 逐项
+  相等）才带它，已经调过阈值的人不替他覆盖
+- **推送通道在开启状态下不能直接切换**：`deliverVia` 与 `enabled` 同时变一律拒绝，回
+  `{ code: "channel_locked" }`，拒绝发生在写库之前、零副作用。换通道只能「关 → 切换 →
+  再开」：App 端 Telegram 正在推时先弹确认，取消则开关回弹、一个请求都不发；每步都有提示，
+  遇到 `channel_locked` 还会替用户把那两步重做一遍
+- **`push_socket` 新增 `notice` 帧**：交给 `AppState.pushNotices`，设置页弹 SnackBar，不当成
+  item、不发系统通知、不跳详情。`item` 与 `notice` 拆成两个独立分支——原来 `item` 的空
+  `case` 贯穿到 `notice` 的 body，`notice` 只要带 `item` 字段就会触发 `onItem`
+
+### 修复
+
+- **游客关闭 / 屏蔽要有回显，「已关闭」计数改取可解析数（#49）**：`lib/guestFilter.ts` 把
+  `filterLocalGuestState` / `guestVisibleTotal` / `closedCount` / `guestIdsParam` /
+  `unresolvedHiddenIds` 收成纯函数，列表与 App 复用同一口径，不再各写一遍过滤表达式。
+  「共 N 条」在游客态扣掉本机已隐藏与被屏蔽词命中的行（行没了数字跟着动），
+  「已关闭 / 已收藏」两个 `?ids=` 视图不叠这层过滤；「已关闭 N」改取
+  `GET /api/items?preset=hidden&ids=…` 的 `total`——服务端只数 `status='active'`、未删除、
+  且通过游客可见性过滤的行，不再用 localStorage 数组长度。关闭 / 恢复 / 屏蔽各给一次
+  toast；本地记录一条都解析不出来时给出说明与「清理失效记录」（只清 `guest.hidden` 里
+  解析不出的 id，收藏 / 已读不动）
+- **「清理失效记录」不再误删有效记录**：抽出 `GUEST_IDS_MAX = 100`，与服务端 `?ids=` 的
+  `slice(0, 100)` 同口径；`staleHiddenIds` 内部先截断再判失效，调用方不可能忘了截。另加
+  门禁：只有「已关闭」列表那次 `?ids=` 请求（`preset === "hidden"`）才允许清理，侧栏
+  `limit=1` 的探针只有 0–1 条，拿它判失效会删光有效记录。改前实测（同一场景：本机 150 条
+  = 前 100 条已失效 + 后 50 条真实有效）提示「已清理 150 条」并把 50 条有效记录一起删掉；
+  改后提示「已清理 100 条」，50 条真实记录一条没少
+- **无图 / 加载失败统一画类别符号**：新增 `lib/categoryIcons.ts`（category → lucide 图标名，
+  纯 `.ts`，测试直接拿 `src/shared/taxonomy.ts` 的 `CATEGORY_KEYS` 逐条比对，26 个分类各有
+  专属图标，pan / course / edu 不许撞车）与 `components/CategoryGlyph.tsx`（淡底 `ink-100` +
+  单色图标，无阴影无渐变，卡片与列表行共用）。卡片媒体位固定渲染 16:9 槽位、符号垫在
+  `<img>` 下面：无图、图没到第一帧、图挂了都是同一个符号，不再出现整块不渲染或空心灰；
+  列表行左侧固定 24px 符号槽，行高与列内字号不变
+- **插入线与清理线对齐（#51）**：`collectors/index.ts` 的 `staleCutoffMs` 以前只看
+  `keptDays`，默认 60/180 时插入线比非 `ai_keep` 条目的删除线（`itemDays=60`）宽 120 天，
+  落在这 120 天里的条目每次都是「清理删掉 → 采集重建」，`first_seen_at` 反复重置、AI 分类
+  重复消耗。改成 `max(min(itemDays, keptDays), 7)`：`min` 与 `retention.ts` 的两条清理计划
+  对齐（非 `ai_keep` 按 `itemDays`、`ai_keep=1` 按 `keptDays`），地板固定 7 天——`itemDays`
+  与 `keptDays` 可配到 1 天，窗口不能跟着塌，也要覆盖一次抓取周期（V2EX 120s 轮询 + RSS
+  分页）。`getRetention()` 改成只调一次，避免两次读之间被 PATCH 拼出「`itemDays` 新值 +
+  `keptDays` 旧值」这种现实中不存在的组合
+
+### 其他 / 内部改动
+
+- 插入线收窄的副作用：历史回填窗口随之变窄且不可逆——现在被判 `drops.stale` 的老条目不会
+  入库，之后再把 `itemDays` 调大也补不回来（上游窗口早已滚过去），上线首日 `drops.stale`
+  可能抬高。丢的只是超出上游窗口的那部分：RSS / HTML 源仍在窗口内的条目下一轮能自己回来，
+  V2EX 只有最新 10 条窗口，滚出去的丢了就是丢了
+- 对齐是条件式的，不是「永远相等」：`min(itemDays, keptDays) ≥ 7` 时插入线与 `itemDays`
+  这条删除线等宽（生产现为 7/30，参数化用例覆盖的 60/180 也如此）；`itemDays < 7` 时地板
+  把插入线托在 7 天，`[itemDays, 7)` 这段仍会「删了又建」，要真不 churn 就得让配置本身 ≥ 7。
+  `ai_keep=1` 的条目按 `keptDays` 活、能进 7~30 天那段是保留语义，不是 bug
+
+## v1.9.0 — 2026-12-11
+
+这一版把手机 App 推到能日常用：LINUX DO / GitHub 登录、自己维持长连接收推送、列表 / 详情 / 我的三屏按设计令牌重做；采集侧则把「空转」查清楚——不是抓不到，是四个出口记成了一个数。
+
+### 新增
+
+- **App 第三方登录（LINUX DO / GitHub）**：登录页三个入口，走系统浏览器完成 OAuth，
+  再由 `radar://auth/callback?code=…` 把 App 叫回来。会话在 httpOnly Cookie 里，不塞进
+  deep link，改用一次性交接码换会话：32 字节随机、库里只存 sha256、2 分钟过期、单次核销
+  靠 `UPDATE … WHERE used_at IS NULL` 的 `changes === 1`，并发重放只有一个能过。交接码
+  再绑 PKCE(S256)（v52 追加 `app_auth_codes.code_challenge`）：别的 App 抢到 deep link
+  也换不出会话，缺 verifier 400、错 verifier 401 且不消耗这个码
+- **App 长连接真推送**：不接 FCM / 极光 / 个推，新增 `GET /api/push/ws`，握手复用
+  `radar_session`，30s 心跳、90s 无任何客户端消息断开、每用户最多 8 条连接。个人推送
+  投递成功后推给该用户所有在线连接；全站群推只发给「在线且没配个人规则」的用户，不会
+  重复收两遍。App 侧用前台服务 + 常驻通知，断线按 1s→60s 抖动退避重连，点通知直接用
+  既有详情页打开
+- **三屏视觉重做**：新增设计令牌 `app/lib/design/tokens.dart`（色板 / 间距 / 圆角 / 字阶），
+  主题改成显式 `ColorScheme`、撤掉 `ColorScheme.fromSeed`——整页发灰发绿就是它。列表改
+  紧凑频道药丸（32 高、选中项自动滚进视口）+ 40 高无描边搜索行 + 两行标题 + 首屏骨架屏；
+  详情改事实卡（获取方式 / 价值 / 评分 / 截止时间）、兑换码块、AI 判定默认收起；深色补
+  14% 同色底与零阴影，1.3×–2.0× 字号都不折行、不裁字
+- **新增「我的」页**：账号 / 阅读 / 提醒 / 站点 / 关于收进独立页面，撤掉 AppBar 上的
+  `PopupMenuButton`；登录、退出、提醒开关、接口地址、关于都从这里进
+
+### 修复
+
+- **V2EX 看起来在空转，其实是假象**：`skipped` 原来把四个出口记成一个数，`existing`
+  （窗口没变、每轮刷新同一批）与真丢数据在监控上一模一样。现在拆成
+  `drops{invalid,existing,stale,unique}` 落 `runs.drops`（v53），`GET /api/runs` 在服务端
+  解析成对象返回，NULL 与坏 JSON 回落 `null`、不因观测字段让接口 500；镜像源重复率从
+  `unique` 就能看出来
+- **linuxdo 的 `published_at` 不需要回填**：3 条对照实测与帖子 `created_at` 秒级一致，
+  全库 308 条里空值 0 条，「抓取时间被当成发布时间」没有发生
+- **登录墙下首屏落到「初始化失败」**：匿名访客的 `/api/taxonomy` 是 401，改为 bootstrap →
+  判登录墙 → 需要才拉词表，登录成功后再带会话补拉
+- **断网退出登录后推送服务留在后台**：`logout()` 把「刷新身份 + 停推送」放进 `finally`，
+  请求失败也停服务、断长连接、回到游客态
+- **通知权限被拒却显示已开启**：权限被拒或服务起不来时 `start()` 返回 false，App 侧把
+  开关置回关闭并落盘
+
+### 其他 / 内部改动
+
+- 迁移：v52（交接码绑 PKCE，追加 `app_auth_codes.code_challenge`）、v53（`runs.drops`）。
+  两条都在启动时自动执行且可重放，不需要手工操作
+- 新依赖只多一个 `@hono/node-ws`：Hono 的 `serve()` 本身没有 WebSocket，它只负责把 upgrade
+  转交给同一个 Hono 应用，鉴权、登录墙与 `personalSuspended` 全部复用既有中间件
+- App 长连接的已知限制：进程被系统杀掉期间收不到；国产 ROM 要手动加电池白名单；Android 15
+  的 dataSync 前台服务有 6 小时 / 24 小时限额；反代与 CDN 的空闲连接要放到 90 秒以上
+- 保留策略的既有缝：插入线是 `max(keptDays, 7)` 天、清理按 `keptDays` 天，`keptDays` 小于 7
+  时（如线上 `itemDays=1` / `keptDays=5`）会有两天重叠带，条目删了又建；默认 60/180 没有这个问题
+
+## v1.8.1 — 2026-12-11
+
+这一版只修一处装错地址的问题：App 的默认接口地址不再指向模拟器别名，正式包装上就连线上站点。
+
+### 修复
+
+- **App 默认接口地址**：`defaultBaseUrl` 从 `http://10.0.2.2:8788` 改为 `https://radar.zichuanlan.top`。
+  `10.0.2.2` 是 Android 模拟器访问宿主机的固定别名，真机上等于一个不存在的内网地址；
+  本地调试改用 `--dart-define=RADAR_BASE_URL=http://10.0.2.2:8788`（模拟器）或
+  `http://<内网IP>:8788`（真机）覆盖，也可在 App 内右上角改
+- **发版包显式传线上地址**：`app-release.yml` 的通用包与按 ABI 拆分两个构建步骤都加
+  `--dart-define=RADAR_BASE_URL=https://radar.zichuanlan.top`，发布包不再依赖代码里的默认值
+
+## v1.8.0 — 2026-12-11
+
+这一版是手机 App：Flutter Android 客户端上线，含列表 / 详情 / 频道 / 搜索 / 登录与个人状态，并打通 release 签名与发版自动出 APK。
+
+### 新增
+
+- **手机端 App 上线**：新增 `app/`（Flutter Android），从 P0 骨架推进到可用版：列表、频道 tab、
+  搜索与筛选、详情、登录，以及收藏 / 已读 / 关闭三个个人动作
+- **列表与频道 tab**：`GET /api/items` 走真实口径（预设、搜索、时间窗、分类、类型、获取方式、
+  最低分、单源、只看免费），下拉刷新 + 触底分页按 `offset` 递增，到底显示「已经到底了 · 共 N 条」；
+  频道 tab 运行时读 `GET /api/taxonomy` 的 `channels`，不硬编码，登录后追加「我的收藏 / 已关闭」
+- **详情与正文渲染**：`GET /api/items/:id`，正文由自写的白名单解析器转成富文本——保留
+  `p` / `h*` / `ul` / `li` / `strong` / `code` / `a` 的层级与样式，丢弃 `script`、`on*` 事件属性
+  与 `javascript:` 链接，不嵌 WebView
+- **登录与个人状态**：`POST /api/auth/password/login`，会话 cookie 存 `flutter_secure_storage`
+  （不落明文口令）；收藏 / 已读 / 关闭走 `PATCH /api/me/items/:id`，列表与详情共享同一份状态。
+  未登录时已读只落本地，收藏与关闭弹登录引导，不静默失败
+- **release 签名**：签名材料按 `app/android/key.properties` → `ANDROID_KEYSTORE_*` 环境变量 →
+  debug 签名回退的顺序取；CI 用 `apksigner` 校验证书必须是 `CN=ZiChuanLan`，不是就判失败
+- **发版自动出 APK**：新增 `app-release.yml`，等 `Release` 成功后构建通用包与 arm64-v8a 分包，
+  挂到同一个 Release 上，文件名形如 `radar-<版本>-universal.apk` / `radar-<版本>-arm64-v8a.apk`
+
+### 修复
+
+- 频道 tab 高亮不跟查询参数走，切频道后 tab 停在旧值
+- 详情页「获取方式」直接显示 `free` 这类 key，不是中文名
+- 改接口地址的弹窗标签仍写着 `baseUrl`
+
+### 其他 / 内部改动
+
+- 打 `v*` tag 仍只重建站点镜像，App 的 APK 由 `app-release.yml` 补到同一个 Release；
+  `workflow_dispatch` 只出 artifact、不碰 Release
+- 装过 debug 签名包的手机会拒绝覆盖安装（`INSTALL_FAILED_UPDATE_INCOMPATIBLE`），需先卸载；
+  keystore 与口令丢失后，已装的 App 无法覆盖升级
+
 ## v1.7.1 — 2026-12-09
 
 这一版把 v1.7.0 上线后卡死的问题修掉了：列表请求从 6 秒级降到百毫秒级，并修好首次部署的聚光灯导览。

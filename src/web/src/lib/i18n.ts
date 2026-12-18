@@ -31,7 +31,7 @@ import { EN_PLUS } from "./i18n/en/plus.ts";
 export type Lang = "zh" | "en";
 
 export const LANGS: { key: Lang; label: string; short: string }[] = [
-  { key: "zh", label: "简体中文", short: "中" },
+  { key: "zh", label: "简体中文", short: "中" }, // i18n-ignore 语言名按原样显示（自动名不翻译）
   { key: "en", label: "English", short: "EN" },
 ];
 
@@ -114,7 +114,9 @@ export function setLang(next: Lang): void {
 
 function interpolate(template: string, params?: Record<string, string | number>): string {
   if (!params) return template;
-  return template.replace(/\{(\w+)\}/g, (raw, key: string) => (params[key] == null ? raw : String(params[key])));
+  return template.replace(/\{(\w+)\}/g, (raw, key: string) =>
+    Object.hasOwn(params, key) && params[key] != null ? String(params[key]) : raw,
+  );
 }
 
 const warned = new Set<string>();
@@ -122,7 +124,7 @@ const warned = new Set<string>();
 /** 翻译一条中文文案。参数用 `{name}` 占位，中英两侧都做替换。 */
 export function t(zh: string, params?: Record<string, string | number>): string {
   if (lang === "zh") return interpolate(zh, params);
-  const hit = EN[zh];
+  const hit = Object.hasOwn(EN, zh) ? EN[zh] : undefined;
   if (hit == null) {
     const dev = (import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV;
     if (dev && !warned.has(zh)) {

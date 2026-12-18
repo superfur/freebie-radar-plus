@@ -27,7 +27,9 @@ export type Item = {
   published_at: string | null;
   pushed_at: string | null;
   read_at?: string | null;
+  opened_at?: string | null;
   read: boolean;
+  opened?: boolean;
   status: string;
   starred: boolean;
   liked: boolean;
@@ -324,6 +326,8 @@ export type AiActiveJob = {
   totalBatches: number;
   completedBatches: number;
   startedAt: string;
+  elapsedMs?: number;
+  lastActivityAt?: string;
   recentEvents: AiLiveEvent[];
 };
 
@@ -346,6 +350,7 @@ export type AiRunRecord = {
 };
 
 export type AiTelemetry = {
+  serverNow?: string;
   active: AiActiveJob[];
   history: AiRunRecord[];
 };

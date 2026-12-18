@@ -66,4 +66,6 @@ export const EN_PLUS: Record<string, string> = {
   "还没有写回过。": "Nothing has been written back yet.",
   "haiku 最快最省额度，sonnet 判定更稳，opus 最强但最慢最费额度。选好后点下方「保存配置」生效。":
     "haiku is fastest and cheapest, sonnet judges more reliably, opus is strongest but slowest and most expensive. Pick one, then click Save below.",
+  "加载失败": "Failed to load",
+  "加载失败，请稍后重试": "Failed to load, please try again later",
 };

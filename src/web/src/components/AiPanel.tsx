@@ -43,12 +43,47 @@ import { AiProtocolField } from "./AiProtocolField.tsx";
 import { FetchModelsButton, ModelPicker, ModelProfileFields, type DiscoveredModel } from "./AiModelFields.tsx";
 import { SwitchRow } from "./SwitchRow.tsx";
 
-const STAGE_META: Record<AiStage, { label: string; variant: "brand" | "secondary" | "code" | "deal" }> = {
-  sync: { label: t("推送前同步"), variant: "brand" },
-  queue: { label: t("异步队列"), variant: "secondary" },
-  backfill: { label: t("历史补审"), variant: "code" },
-  test: { label: t("连通测试"), variant: "deal" },
-};
+// 写成函数而不是模块级常量：t() 要在渲染时求值，切换语言后才会跟着变
+function stageMeta(stage: AiStage): { label: string; variant: "brand" | "secondary" | "code" | "deal" } {
+  switch (stage) {
+    case "sync":
+      return { label: t("推送前同步"), variant: "brand" };
+    case "queue":
+      return { label: t("异步队列"), variant: "secondary" };
+    case "backfill":
+      return { label: t("历史补审"), variant: "code" };
+    case "test":
+      return { label: t("连通测试"), variant: "deal" };
+  }
+}
+
+/** 結合伺服器單調 elapsedMs 與本機同步後增量，避免瀏覽器/伺服器時鐘偏移或輪詢失聯時出現假計時。 */
+export function computeJobElapsedMs(
+  job: { startedAt: string; elapsedMs?: number },
+  syncedClientMs: number,
+  nowClientMs: number,
+  frozen = false,
+): number {
+  const delta = frozen ? 0 : Math.max(0, nowClientMs - syncedClientMs);
+  if (typeof job.elapsedMs === "number" && Number.isFinite(job.elapsedMs) && job.elapsedMs >= 0) {
+    return Math.max(0, job.elapsedMs + delta);
+  }
+  const startedMs = new Date(job.startedAt).getTime();
+  if (Number.isNaN(startedMs)) return 0;
+  return Math.max(0, (frozen ? syncedClientMs : nowClientMs) - startedMs);
+}
+
+/** 將瀏覽器目前時間校準到伺服器時鐘，避免跨主機時鐘差造成歷史紀錄誤顯示「1 小時前」。 */
+export function computeCalibratedNowMs(
+  serverNowIso: string | undefined,
+  syncedClientMs: number,
+  nowClientMs: number,
+): number {
+  if (!serverNowIso) return nowClientMs;
+  const serverMs = Date.parse(serverNowIso);
+  if (Number.isNaN(serverMs)) return nowClientMs;
+  return serverMs + Math.max(0, nowClientMs - syncedClientMs);
+}
 
 function fmtDuration(ms: number): string {
   if (ms < 1000) return `${Math.round(ms)} ms`;
@@ -110,6 +145,8 @@ export function AiPanel({
   const [showSamples, setShowSamples] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [liveStats, setLiveStats] = useState<AiStats | null>(null);
+  const [liveSyncedAt, setLiveSyncedAt] = useState(() => Date.now());
+  const [pollFailCount, setPollFailCount] = useState(0);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [sampleFilter, setSampleFilter] = useState<"all" | "kept" | "rejected">("all");
   const [sampleQuery, setSampleQuery] = useState("");
@@ -121,7 +158,11 @@ export function AiPanel({
   }, [data, form]);
 
   useEffect(() => {
-    if (data?.stats) setLiveStats(data.stats);
+    if (data?.stats) {
+      setLiveStats(data.stats);
+      setLiveSyncedAt(Date.now());
+      setPollFailCount(0);
+    }
   }, [data?.stats]);
 
   useEffect(() => {
@@ -146,6 +187,8 @@ export function AiPanel({
     data?.settings?.enabled,
     data?.settings?.learnFromFeedback,
     data?.settings?.preFilterEnabled,
+    data?.settings?.aiDedupEnabled,
+    data?.settings?.aiDedupWindowHours,
     data?.settings?.skipFreebieSources,
     data?.settings?.sourceMode,
     data?.settings?.sourceIds,
@@ -154,6 +197,7 @@ export function AiPanel({
 
   const st = liveStats ?? data?.stats;
   const activeJobs = st?.telemetry?.active ?? [];
+  const pollStale = pollFailCount >= 3;
   const isLiveActive = Boolean(backfilling || testing || st?.queue?.running || activeJobs.length > 0);
 
   // 有任务运行时 750ms 高频刷新进度与实时判定流；空闲时 5s 静默同步后台采集结果
@@ -163,11 +207,20 @@ export function AiPanel({
     const poll = async () => {
       try {
         const r = await fetch("/api/ai/live");
-        if (!r.ok || !alive) return;
+        if (!r.ok || !alive) {
+          if (alive) setPollFailCount((n) => n + 1);
+          return;
+        }
         const j = (await r.json()) as { stats?: AiStats };
-        if (j.stats && alive) setLiveStats(j.stats);
+        if (j.stats && alive) {
+          const now = Date.now();
+          setLiveStats(j.stats);
+          setLiveSyncedAt(now);
+          setNowTick(now);
+          setPollFailCount(0);
+        }
       } catch {
-        /* ignore */
+        if (alive) setPollFailCount((n) => n + 1);
       }
     };
     if (isLiveActive) void poll();
@@ -178,12 +231,12 @@ export function AiPanel({
     };
   }, [Boolean(data), isLiveActive]);
 
-  // 活动任务计时器：每秒平滑更新已运行秒数
+  // 活动任务计时器：每秒平滑更新已运行秒数；轮询失联时冻结，避免过期进度条无限虚涨
   useEffect(() => {
-    if (!isLiveActive) return;
+    if (!isLiveActive || pollStale) return;
     const timer = window.setInterval(() => setNowTick(Date.now()), 250);
     return () => window.clearInterval(timer);
-  }, [isLiveActive]);
+  }, [isLiveActive, pollStale]);
 
   const recentFiltered = useMemo(() => {
     const list = st?.recent ?? [];
@@ -312,8 +365,18 @@ export function AiPanel({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ limit: backfillLimit, mode: backfillMode }),
       });
-      setBackfill((await r.json()) as typeof backfill);
+      const j = (await r.json().catch(() => null)) as (typeof backfill & { alreadyRunning?: boolean }) | null;
+      if (!r.ok) {
+        const errMsg = j?.error ?? `HTTP ${r.status}`;
+        setBackfill({ reviewed: 0, rejected: 0, scanned: 0, mode: backfillMode, error: errMsg });
+        onNotify?.(errMsg);
+        return;
+      }
+      if (j) setBackfill(j);
       reload();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setBackfill({ reviewed: 0, rejected: 0, scanned: 0, mode: backfillMode, error: msg });
     } finally {
       setBackfilling(false);
     }
@@ -531,11 +594,13 @@ export function AiPanel({
             <h3>{isLiveActive ? t("AI 实时审核进行中") : t("AI 执行监控")}</h3>
           </CardTitle>
           <CardDescription>
-            {isLiveActive
-              ? t("每完成一批请求自动刷新结论与进度")
-              : st.telemetry?.history?.length
-                ? t("最近记录 {n} 轮执行", { n: st.telemetry.history.length })
-                : t("等待下次采集或手动补审触发")}
+            {pollStale
+              ? t("实时同步中断，进度已暂停更新")
+              : isLiveActive
+                ? t("每完成一批请求自动刷新结论与进度")
+                : st.telemetry?.history?.length
+                  ? t("最近记录 {n} 轮执行", { n: st.telemetry.history.length })
+                  : t("等待下次采集或手动补审触发")}
           </CardDescription>
           {(st.telemetry?.history?.length ?? 0) > 0 && (
             <CardAction className="max-sm:col-start-1 max-sm:row-span-1 max-sm:row-start-auto max-sm:justify-self-start">
@@ -557,8 +622,8 @@ export function AiPanel({
           <CardContent className="flex flex-col gap-4">
             {activeJobs.map((job) => {
               const pct = job.total > 0 ? Math.min(100, Math.round(((job.done + job.failed) / job.total) * 100)) : 0;
-              const elapsed = Math.max(0, nowTick - new Date(job.startedAt).getTime());
-              const meta = STAGE_META[job.stage];
+              const elapsed = computeJobElapsedMs(job, liveSyncedAt, nowTick, pollStale);
+              const meta = stageMeta(job.stage);
               return (
                 <div key={job.id} className="ai-enter flex flex-col gap-3 rounded-lg border p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -617,7 +682,8 @@ export function AiPanel({
                 <Table>
                   <TableBody>
                     {(st.telemetry?.history ?? []).slice(0, showHistory ? 25 : 4).map((run) => {
-                      const meta = STAGE_META[run.stage];
+                      const meta = stageMeta(run.stage);
+                      const calibratedNow = computeCalibratedNowMs(st.telemetry?.serverNow, liveSyncedAt, nowTick);
                       const passRatio = run.reviewed > 0 ? Math.round((run.kept / run.reviewed) * 100) : 0;
                       return (
                         <TableRow key={run.id}>
@@ -654,7 +720,7 @@ export function AiPanel({
                               </span>
                             )}
                           </TableCell>
-                          <TableCell className="w-0 text-right text-muted-foreground">{timeAgo(run.finishedAt)}</TableCell>
+                          <TableCell className="w-0 text-right text-muted-foreground">{timeAgo(run.finishedAt, calibratedNow)}</TableCell>
                         </TableRow>
                       );
                     })}
