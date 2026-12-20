@@ -1,12 +1,12 @@
 name: Upstream sync check
 
-# 每周一做两件事：
+# 每天做两件事：
 #   1. 原版镜像：把 main 分支快进到原仓库最新（自动）
 #   2. 定制版：plus 落后时开（或更新）一个 issue 提醒同步（不自动合并，界面改动要人工跟进）
 # 注意：定时任务只在仓库的默认分支上生效。
 on:
   schedule:
-    - cron: "0 1 * * 1" # 每周一 09:00（北京时间）
+    - cron: "0 1 * * *" # 每天 09:00（北京时间）
   workflow_dispatch:
 
 permissions:
@@ -58,7 +58,7 @@ jobs:
             git diff --name-only "$base" upstream/main | grep '^src/web/' || echo "无"
             echo '```'
             echo
-            echo "本地执行 \`bash scripts/sync-upstream.sh\` 看详细报告，\`--merge\` 开始合并。"
+            echo "本地执行 \`bash scripts/sync-upstream.sh\` 看详细报告（含每个冲突文件有几处），\`--auto\` 在没有冲突且检查全过时自动合并，\`--merge\` 手工合并。"
           } > body.md
 
       - name: Open or update reminder issue
